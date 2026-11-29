@@ -1,46 +1,110 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace JuanCapi
 {
-    // A vector silhouette, clipped to quarter-heart increments. Empty capacity remains visible.
-    public sealed class HeartGraphic : MaskableGraphic
+    // Silueta de corazón rasterizada a Sprite en caché estática, recortada por cuartos de izquierda a derecha.
+    public sealed class HeartGraphic : Image
     {
-        [Range(0, 4)] public int quarters = 4;
+        public const int MaxQuarters = 4; // Cuatro cuartos forman un corazón completo
+        private const float FillScale = 0.86f; // Escala interior del relleno para dejar visible el contorno vacío
+        private const float CenterPivot = 0.5f; // Pivote normalizado para escalar cada punto desde el centro
+        private const int TextureSize = 64; // Resolución de la textura rasterizada para bordes nítidos en HUD
+        private const int SupersampleGrid = 2; // Muestreo 2x2 por píxel para antialias simple en bordes
+        private const float PixelsPerUnit = 64f; // Escala de píxeles por unidad del Sprite generado
+        private const string EmptyChildName = "Vacío"; // Hijo que dibuja la parte vacía (no se solapa con el relleno del padre)
+        private static readonly Color EmptyTint = new Color(0.22f, 0.31f, 0.32f, 1f); // Color de la silueta vacía del corazón
         private static readonly Vector2[] Shape =
         {
             new Vector2(.5f,0), new Vector2(.08f,.42f), new Vector2(0,.68f), new Vector2(.07f,.9f),
             new Vector2(.25f,1), new Vector2(.4f,.96f), new Vector2(.5f,.82f),
             new Vector2(.6f,.96f), new Vector2(.75f,1), new Vector2(.93f,.9f), new Vector2(1,.68f), new Vector2(.92f,.42f)
         };
-        public void SetQuarters(int value) { if (quarters == value) return; quarters = value; SetVerticesDirty(); }
-        protected override void OnPopulateMesh(VertexHelper vh)
+        private static Sprite[] emptySprites; // Silueta completa menos el relleno de cada cuarto 0..4
+        private static Sprite[] fillSprites;
+        private static bool spriteWarningLogged;
+        [Range(0, MaxQuarters)] public int quarters = MaxQuarters;
+        private Image emptyImage;
+        private int appliedQuarters = -1;
+        public bool HasMesh => emptyImage != null && emptyImage.sprite != null;
+        protected override void Awake() { base.Awake(); ApplyVisuals(); }
+        protected override void OnEnable() { base.OnEnable(); ApplyVisuals(); }
+        private void LateUpdate() { if (appliedQuarters != quarters) ApplyVisuals(); }
+        public void SetQuarters(int value) { if (quarters == value && appliedQuarters == value) return; quarters = value; ApplyVisuals(); }
+        public void ForceRefresh() { appliedQuarters = -1; ApplyVisuals(); }
+        private void ApplyVisuals()
         {
-            vh.Clear(); Draw(vh, new List<Vector2>(Shape), new Color(.22f,.31f,.32f), 1);
-            if (quarters <= 0) return;
-            var polygon = new List<Vector2>(); float edge = Mathf.Clamp01(quarters / 4f);
-            for (int i = 0; i < Shape.Length; i++)
+            // El padre dibuja el relleno con su propio color (el que asignan los llamadores); el hijo dibuja solo la parte vacía.
+            EnsureCache();
+            EnsureEmptyImage();
+            int clamped = Mathf.Clamp(quarters, 0, MaxQuarters);
+            appliedQuarters = quarters;
+            sprite = clamped > 0 ? fillSprites[clamped] : null;
+            canvasRenderer.SetAlpha(clamped > 0 ? 1f : 0f); // Un Image sin sprite pintaría un rectángulo blanco
+            if (emptyImage == null) return;
+            emptyImage.sprite = emptySprites[clamped]; emptyImage.color = EmptyTint;
+        }
+        private void EnsureEmptyImage()
+        {
+            if (emptyImage != null) return;
+            var existing = transform.Find(EmptyChildName);
+            if (existing != null) emptyImage = existing.GetComponent<Image>();
+            if (emptyImage != null) return;
+            var go = new GameObject(EmptyChildName, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(transform, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            emptyImage = go.GetComponent<Image>(); emptyImage.raycastTarget = false;
+        }
+        private static void EnsureCache()
+        {
+            if (emptySprites != null && fillSprites != null) return;
+            emptySprites = new Sprite[MaxQuarters + 1];
+            fillSprites = new Sprite[MaxQuarters + 1];
+            for (int q = 0; q <= MaxQuarters; q++)
             {
-                Vector2 a = Shape[i], b = Shape[(i+1)%Shape.Length];
-                if (a.x <= edge) polygon.Add(a);
-                if ((a.x <= edge) != (b.x <= edge)) polygon.Add(Vector2.Lerp(a,b,(edge-a.x)/(b.x-a.x)));
+                float edge = q / (float)MaxQuarters;
+                if (q > 0) fillSprites[q] = RasterizeHeart(FillScale, edge, false);
+                emptySprites[q] = RasterizeHeart(FillScale, edge, true);
             }
-            Draw(vh, polygon, color, .86f);
+            if (emptySprites[0] == null && !spriteWarningLogged) { spriteWarningLogged = true; Debug.LogWarning("[HeartGraphic] No se pudo crear el sprite del corazón."); }
         }
-        private void Draw(VertexHelper vh, List<Vector2> points, Color tint, float scale)
+        // remainder=false: relleno (silueta a 'scale' recortada en x<=maxX). remainder=true: silueta completa menos ese relleno.
+        private static Sprite RasterizeHeart(float scale, float maxX, bool remainder)
         {
-            if (points.Count < 3) return;
-            Rect rect = GetPixelAdjustedRect(); int start = vh.currentVertCount;
-            Vector2 center = Vector2.zero; foreach (var p in points) center += p; center /= points.Count;
-            Add(vh, center, rect, tint, scale);
-            foreach (var p in points) Add(vh,p,rect,tint,scale);
-            for(int i=0;i<points.Count;i++) vh.AddTriangle(start,start+1+i,start+1+(i+1)%points.Count);
+            var pixels = new Color32[TextureSize * TextureSize];
+            int samples = SupersampleGrid * SupersampleGrid;
+            for (int y = 0; y < TextureSize; y++)
+            for (int x = 0; x < TextureSize; x++)
+            {
+                int hits = 0;
+                for (int sy = 0; sy < SupersampleGrid; sy++)
+                for (int sx = 0; sx < SupersampleGrid; sx++)
+                {
+                    float u = (x + (sx + CenterPivot) / SupersampleGrid) / TextureSize;
+                    float v = (y + (sy + CenterPivot) / SupersampleGrid) / TextureSize;
+                    float su = (u - CenterPivot) / scale + CenterPivot;
+                    float sv = (v - CenterPivot) / scale + CenterPivot;
+                    bool inFill = su <= maxX && PointInPolygon(new Vector2(su, sv), Shape);
+                    bool inside = remainder ? !inFill && PointInPolygon(new Vector2(u, v), Shape) : inFill;
+                    if (inside) hits++;
+                }
+                byte a = (byte)Mathf.RoundToInt(hits * 255f / samples);
+                pixels[y * TextureSize + x] = a > 0 ? new Color32(255, 255, 255, a) : new Color32(0, 0, 0, 0);
+            }
+            var tex = new Texture2D(TextureSize, TextureSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            tex.SetPixels32(pixels); tex.Apply(false, true);
+            return Sprite.Create(tex, new Rect(0f, 0f, TextureSize, TextureSize), new Vector2(CenterPivot, CenterPivot), PixelsPerUnit);
         }
-        private static void Add(VertexHelper vh, Vector2 p, Rect rect, Color tint, float scale)
+        private static bool PointInPolygon(Vector2 pt, Vector2[] poly)
         {
-            p = (p - Vector2.one * .5f) * scale + Vector2.one * .5f;
-            vh.AddVert(new Vector3(rect.x + p.x * rect.width, rect.y + p.y * rect.height), tint, Vector2.zero);
+            bool inside = false;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+            {
+                Vector2 a = poly[i], b = poly[j];
+                if (((a.y > pt.y) != (b.y > pt.y)) && (pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x)) inside = !inside;
+            }
+            return inside;
         }
     }
 }

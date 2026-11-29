@@ -1,9 +1,12 @@
 using UnityEngine;
 namespace JuanCapi
 {
-    public enum MinePropKind{Bench,Supply,Cable,Receiver,Target,Luma,FinalValve}
+    public enum MinePropKind{Bench,Supply,Cable,Receiver,Target,Luma,FinalValve,MansionDoor}
     public sealed class MineProp:SierraDamageTarget
     {
+        private const string DirectorDefeatedId="DIRECTOR"; // Identificador persistente del Director derrotado
+        private const string FinalValveFlag="M06_VALVE"; // Bandera de válvula cerrada que abre la puerta hacia La Mansión
+        private const float InteractRange=2.4f; // Distancia máxima de interacción con props de MinerTown
         public MinePropKind kind;public string persistentId,icon;public int scrap=7;
         private GameRuntime Game=>GameRuntime.Instance;
         public bool Usable
@@ -16,7 +19,8 @@ namespace JuanCapi
                     case MinePropKind.Bench:return d.rescues.Contains("MARA");
                     case MinePropKind.Supply:return !d.collected.Contains(persistentId);
                     case MinePropKind.Luma:return !d.rescues.Contains("LUMA")&&d.collected.Contains("M04_CABLE")&&d.collected.Contains("M04_REFLECT");
-                    case MinePropKind.FinalValve:return d.defeated.Contains("DIRECTOR")&&!d.completed;
+                    case MinePropKind.FinalValve:return d.defeated.Contains(DirectorDefeatedId)&&d.maintenanceKey&&!d.collected.Contains(FinalValveFlag);
+                    case MinePropKind.MansionDoor:return d.defeated.Contains(DirectorDefeatedId)&&d.doubleJump&&d.collected.Contains(FinalValveFlag);
                     default:return false;
                 }
             }
@@ -28,9 +32,10 @@ namespace JuanCapi
         }
         public bool Use()
         {
-            if(!Usable||!Game.CanPlay||Vector2.Distance(Game.Player.Center,transform.position)>2.4f)return false;
+            if(!Usable||!Game.CanPlay||Vector2.Distance(Game.Player.Center,transform.position)>InteractRange)return false;
             if(kind==MinePropKind.Bench){Game.UI.Bank(persistentId);return true;}
             if(kind==MinePropKind.FinalValve)return MineLevel.Current.CloseDischarge();
+            if(kind==MinePropKind.MansionDoor)return MineLevel.Current.EnterMansion();
             bool ok=Game.Transaction(d=>
             {
                 if(kind==MinePropKind.Supply){if(!d.Collect(persistentId,"gold",30))return false;d.scrap+=scrap;}

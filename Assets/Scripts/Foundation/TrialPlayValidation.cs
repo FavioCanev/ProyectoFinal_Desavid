@@ -52,7 +52,7 @@ namespace JuanCapi
             Check(!Game.Data.gun&&!Game.Player.aquatic&&Game.Data.deaths==0&&Game.Data.activeSeconds<1,"Reiniciar restablece recorrido terrestre y tiempo");
             Game.ToMenu();yield return WaitScene();Check(!Game.IsTrial&&Game.Trials.Best(seed.campaignId,2)==null&&Fingerprint()==campaign,"Cancelar intento no crea marca ni altera campaña");
             Game.StartTrial(3);yield return WaitScene();yield return new WaitForSeconds(.25f);
-            Check(Game.Data.sword&&Game.Data.dash&&Game.Data.gun&&Game.Data.shield&&!Game.Data.maintenanceKey&&!Game.Data.rescues.Contains("LUMA")&&Game.Data.reloadRemaining==0&&Game.Data.MaximumShield==100,"MinerTown equipa todo y exige rescatar a Luma");
+            Check(Game.Data.sword&&Game.Data.dash&&Game.Data.gun&&Game.Data.shield&&!Game.Data.doubleJump&&!Game.Data.maintenanceKey&&!Game.Data.rescues.Contains("LUMA")&&Game.Data.reloadRemaining==0&&Game.Data.MaximumShield==100,"MinerTown equipa todo sin doble salto y exige rescatar a Luma");
             Check(CampaignAudio.Current.Track=="mine"&&CampaignAudio.Current.EnvironmentTrack=="factory","Audio cambia al entorno industrial");
             int effects=CampaignAudio.Current.PlayedEffects;CampaignAudio.Play("shot");yield return null;Check(CampaignAudio.Current.PlayedEffects>effects,"Efectos emiten voces durante juego");
             Game.UI.Pause();effects=CampaignAudio.Current.PlayedEffects;CampaignAudio.Play("shot");yield return new WaitForSecondsRealtime(.1f);Check(CampaignAudio.Current.PlayedEffects==effects,"Pausa bloquea efectos jugables nuevos");CampaignAudio.Play("confirm",true);Check(CampaignAudio.Current.PlayedEffects>effects,"Interfaz conserva sonidos durante pausa");

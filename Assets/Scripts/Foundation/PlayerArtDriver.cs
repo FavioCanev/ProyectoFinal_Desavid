@@ -5,11 +5,24 @@ namespace JuanCapi
     [DefaultExecutionOrder(50)]
     public sealed class PlayerArtDriver : MonoBehaviour
     {
+        private const float InvulnBlinkSpeed = 28f; // Frecuencia del parpadeo de invulnerabilidad estilo Hollow Knight
+        private const float InvulnMinAlpha = 0.35f; // Transparencia mínima en el parpadeo para indicar i-frames claramente
+        private const float InvulnMaxAlpha = 1f; // Opacidad máxima durante el parpadeo
+        private const float InvulnReducedAlpha = 0.72f; // Transparencia constante si están activos Destellos reducidos
+        private const float FocusGlowSpeed = 12f; // Pulso suave del sprite mientras se concentra energía para curar
+        private const float FocusTintBlend = 0.35f; // Intensidad del tinte luminoso durante la concentración
+        private static readonly Color InvulnTint = new Color(1f, 0.88f, 0.8f, 1f); // Tinte cálido leve durante los i-frames
+        private static readonly Color FocusTint = new Color(0.82f, 0.98f, 1f, 1f); // Brillo blanco-celeste durante la concentración
+
         public AnimatedActor actor;
+        public SpriteRenderer BodySprite => actor != null ? actor.sprite : null;
         private PlayerController player;
         private string previous;
+        private int lastAttackSequence;
         private SpriteRenderer gun;
         private Transform shoulder;
+        private float lastDoubleJump = -1f;
+        private Vector3 baseActorScale = Vector3.one;
         public string DirectedState {get;set;}
 
         public Vector2 AimDirection { get; private set; } = Vector2.right;
@@ -31,6 +44,7 @@ namespace JuanCapi
             var old=GetComponent<Animator>();if(old!=null)old.enabled=false;
             if(player==null)player=GetComponent<PlayerController>();
             actor=AnimatedActor.Create("Arte de Juan",transform,player!=null&&player.aquatic?art.playerWater:art.playerLand,art.playerPortrait,1.35f);
+            baseActorScale=actor.transform.localScale;
             actor.transform.localPosition=new Vector3(0,1.25f,0);
             shoulder=new GameObject("Hombro · apuntado libre").transform;shoulder.SetParent(actor.transform,false);
             shoulder.localPosition=new Vector3(.16f,.03f,0);
@@ -49,7 +63,29 @@ namespace JuanCapi
             var game=GameRuntime.Instance;var data=game?.Data;
             var emotes=GetComponent<PlayerEmotes>();
             string state=DirectedState??(emotes!=null&&emotes.Active?emotes.State:player.VisualState);
-            actor.Play(state);
+            if(player.DoubleJumpTime>lastDoubleJump)
+            {
+                lastDoubleJump=player.DoubleJumpTime;
+                actor.Play("Jump",true);
+            }
+            else
+            {
+                bool restartMelee = state == "Melee" && (previous != "Melee" || player.AttackSequence != lastAttackSequence);
+                if (state == "Melee") lastAttackSequence = player.AttackSequence;
+                actor.Play(state, restartMelee);
+            }
+            // La animación del ataque dura exactamente lo mismo que el ataque (acelerada por Filo veloz y escalada por Hoja larga).
+            if(state=="Melee"&&actor.animator!=null)
+            {
+                var clip=actor.animator.GetCurrentAnimatorClipInfo(0);
+                float length=clip.Length>0?clip[0].clip.length:0;
+                actor.animator.speed=length>0?length/player.CurrentAttackDuration:player.SwordSpeedMultiplier;
+            }
+            else if(actor.animator!=null)
+            {
+                actor.animator.speed=1;
+                actor.transform.localScale=baseActorScale;
+            }
             actor.groundFeet=!player.aquatic;actor.groundOffset=-actor.transform.localPosition.y/actor.transform.localScale.y;
             bool armed=DirectedState==null&&data!=null&&data.gun&&data.equippedWeapon=="gun"&&!player.isDead&&emotes?.Active!=true;
             gun.gameObject.SetActive(armed);
@@ -70,7 +106,18 @@ namespace JuanCapi
                 previous=state;
             }
 
-            actor.sprite.color=player.IsInvulnerable?new Color(1,.8f,.65f,game!=null&&game.Settings.reducedFlashes?.85f:.75f+.25f*Mathf.Sin(Time.time*28)):Color.white;
+            bool reduced = game != null && game.Settings.reducedFlashes;
+            if (player.IsInvulnerable)
+            {
+                float alpha = reduced ? InvulnReducedAlpha : Mathf.Lerp(InvulnMinAlpha, InvulnMaxAlpha, 0.5f + 0.5f * Mathf.Sin(Time.time * InvulnBlinkSpeed));
+                actor.sprite.color = new Color(InvulnTint.r, InvulnTint.g, InvulnTint.b, alpha);
+            }
+            else if (player.IsFocusing)
+            {
+                float glow = reduced ? FocusTintBlend : FocusTintBlend * (0.6f + 0.4f * Mathf.Sin(Time.time * FocusGlowSpeed));
+                actor.sprite.color = Color.Lerp(Color.white, FocusTint, glow);
+            }
+            else actor.sprite.color = Color.white;
         }
         public void AimAt(Vector3 worldPoint)
         {

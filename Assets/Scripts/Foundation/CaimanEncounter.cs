@@ -4,6 +4,26 @@ namespace JuanCapi
 {
     public sealed class CaimanEncounter:SierraDamageTarget
     {
+        private const float HitBurstRadius=0.65f; // Radio del pulso de chispas al recibir impacto el caimán
+        private const float DeathBurstRadius=1.6f; // Radio del estallido mayor al morir el jefe como en Hollow Knight
+        private const float TelegraphOriginPad=0.12f; // Separación desde el contorno visible para iniciar la flecha de aviso
+        private const float AquaticTelegraphMaxLength=9f; // Largo máximo de la flecha de aviso en embestida acuática
+        private const float AquaticTelegraphExtraLength=2f; // Extensión extra sobre la distancia al jugador en aviso acuático
+        private const float ClawTelegraphLength=3.3f; // Largo de la flecha de aviso del ataque de garra
+        private const float PushTelegraphLength=4.8f; // Largo de la flecha de aviso del empujón
+        private const float RockTelegraphLength=7f; // Largo de la flecha de aviso del lanzamiento de piedra
+        private const float LandTelegraphHeightRatio=0.45f; // Altura relativa sobre el torso para las flechas terrestres
+        private const float AquaticChargePadX=0.18f; // Margen horizontal extra sobre el collider ajustado en embestida acuática
+        private const float AquaticChargePadY=0.14f; // Margen vertical extra sobre el collider ajustado en embestida acuática
+        private const float ClawForwardOffset=0.85f; // Adelanto desde el borde frontal del cuerpo visible para centrar la garra
+        private const float ClawHitWidth=2.4f; // Ancho de la hitbox del zarpazo terrestre
+        private const float ClawHitMinHeight=1.4f; // Altura mínima de la hitbox del zarpazo terrestre
+        private const float ClawHeightRatio=0.48f; // Altura relativa sobre el cuerpo donde golpea la garra
+        private const float PushPadX=0.2f; // Margen horizontal extra sobre el collider ajustado durante el empujón
+        private const float PushPadY=0.1f; // Margen vertical extra sobre el collider ajustado durante el empujón
+        private const float RockOriginPadX=0.25f; // Separación frontal desde el cuerpo visible al soltar la piedra
+        private const float RockOriginHeightRatio=0.78f; // Altura relativa del brazo levantado al lanzar la piedra
+        private const int AttackDamageQuarters=2; // Daño de medio corazón (2 cuartos) en los ataques del caimán
         public bool aquatic;
         public AnimatedActor actor;
         public GameObject entrance,exit;
@@ -23,7 +43,7 @@ namespace JuanCapi
         private GameRuntime Game=>GameRuntime.Instance;
         private void Start()
         {
-            health=Maximum;warning=AttackTelegraph.Create(transform);actor.Face(-1);actor.Play("Idle");Gates(false);
+            health=Maximum;warning=AttackTelegraph.Create(transform);EnsureBodyFit(actor!=null?actor.sprite:null,!aquatic);actor.Face(-1);actor.Play("Idle");Gates(false);
             string flag=aquatic?"CAIMAN_WATER":"CAIMAN_LAND";
             if(Game.Data.defeated.Contains(flag)||aquatic&&Game.Data.shield||!aquatic&&Game.Data.gun)
             {state=8;health=0;gameObject.SetActive(false);return;}
@@ -51,13 +71,14 @@ namespace JuanCapi
                 }
                 return;
             }
-            Vector2 player=Game.Player.Center,position=transform.position,delta=player-position;
+            Vector2 player=Game.Player.Center,position=BodyCenter,delta=player-position;
             if(state==0)
             {
                 bool arrived=aquatic?player.x>66&&Game.Data.rescues.Contains("TICO"):player.x>82&&Game.Data.collected.Contains("P03_CABLE");
                 if(arrived){state=1;until=Time.time+1.1f;Gates(true);actor.Play("Appear",true);}return;
             }
             if(state==1){if(Time.time>=until)Approach();return;}
+            if(Fighting&&state>=2&&health>0)TryContactDamage(Game.Player);
             if(state==2)
             {
                 Face(delta);actor.Play(aquatic?health<=12?"Enraged":"Swim":"Run");
@@ -78,7 +99,7 @@ namespace JuanCapi
                 if(aquatic)
                 {
                     if(until-Time.time>.2f)ChargeDirection=delta.normalized;
-                    Face(ChargeDirection);warning.Arrow(position,ChargeDirection,Mathf.Min(9,delta.magnitude+2));
+                    Face(ChargeDirection);BodyFit?.SyncNow();warning.Arrow(BodyEdge(ChargeDirection,TelegraphOriginPad),ChargeDirection,Mathf.Min(AquaticTelegraphMaxLength,delta.magnitude+AquaticTelegraphExtraLength));
                 }
                 if(Time.time>=until)
                 {
@@ -91,21 +112,22 @@ namespace JuanCapi
                 if(aquatic)
                 {
                     bool blocked=MoveWater(ChargeDirection*11*Time.deltaTime);
-                    Vector2 separation=player-(Vector2)transform.position;
-                    if(!hit&&new Vector2(separation.x/2.0f,separation.y/1.2f).sqrMagnitude<1){hit=true;Game.Player.DamageQuarters(transform.position,2,true);}
+                    if(!hit&&OverlapsPlayerBody(Game.Player,AquaticChargePadX,AquaticChargePadY)){hit=true;Game.Player.DamageQuarters(BodyCenter,AttackDamageQuarters,true);}
                     if(blocked||Time.time>=until)Recovery();
                 }
                 else
                 {
-                    if(pattern==1){var p=transform.position;p.x=Mathf.Clamp(p.x+facing*8*Time.deltaTime,84,102);transform.position=p;}
+                    float dir=SpriteFacing(facing);
+                    if(pattern==1){var p=transform.position;p.x=Mathf.Clamp(p.x+dir*8*Time.deltaTime,84,102);transform.position=p;}
                     if(pattern==2&&!thrown&&Time.time-started>.22f)
                     {
-                        thrown=true;Vector2 origin=(Vector2)transform.position+new Vector2(facing*1.8f,1.8f);
+                        thrown=true;Vector2 origin=BodyFront(dir,RockOriginPadX,RockOriginHeightRatio);
                         Vector2 travel=lockedTarget-origin;float flight=Mathf.Clamp(Mathf.Abs(travel.x)/8,.6f,1.5f);
-                        CampaignProjectile.Launch(origin,new Vector2(travel.x/flight,travel.y/flight+.5f*9.81f*1.3f*flight),true,false,true,gameObject,2);
+                        CampaignProjectile.Launch(origin,new Vector2(travel.x/flight,travel.y/flight+.5f*9.81f*1.3f*flight),true,false,true,gameObject,AttackDamageQuarters);
                     }
-                    if(pattern!=2&&!hit&&Mathf.Abs(player.x-(transform.position.x+facing*1.3f))<1.9f&&Game.Player.transform.position.y<.9f)
-                    {hit=true;Game.Player.DamageQuarters(transform.position,2,true);}
+                    bool landHit=pattern==0?OverlapsPlayerBox(Game.Player,BodyFront(dir,ClawForwardOffset,ClawHeightRatio),new Vector2(ClawHitWidth,Mathf.Max(ClawHitMinHeight,BodySize.y))):
+                        pattern==1&&OverlapsPlayerBody(Game.Player,PushPadX,PushPadY);
+                    if(pattern!=2&&!hit&&landHit){hit=true;Game.Player.DamageQuarters(BodyCenter,AttackDamageQuarters,true);}
                     if(Time.time>=until)Recovery();
                 }
             }
@@ -115,11 +137,12 @@ namespace JuanCapi
         private void Approach(){state=2;until=Time.time+(aquatic?1.2f:health<=15?1.1f:1.3f);}
         private void Windup()
         {
-            state=3;var delta=Game.Player.Center-(Vector2)transform.position;ChargeDirection=delta.normalized;
-            facing=delta.x<0?-1:1;Face(delta);lockedTarget=Game.Player.Center;
+            state=3;var delta=Game.Player.Center-BodyCenter;ChargeDirection=delta.normalized;
+            facing=delta.x<0?-1:1;Face(delta);BodyFit?.SyncNow();lockedTarget=Game.Player.Center;
             pattern=cycle++%3;float preparation=aquatic?(health<=12?.75f:.9f):pattern==0?.7f:pattern==1?.85f:1;
             until=Time.time+preparation;actor.Play(!aquatic&&pattern==2?"RockPrepare":"Telegraph",true);
-            if(!aquatic)warning.Arrow((Vector2)transform.position+Vector2.up*.35f,Vector2.right*facing,pattern==1?4.8f:pattern==0?3.3f:7);
+            float dir=SpriteFacing(facing);
+            if(!aquatic)warning.Arrow(BodyFront(dir,TelegraphOriginPad,pattern==2?RockOriginHeightRatio:LandTelegraphHeightRatio),Vector2.right*dir,pattern==1?PushTelegraphLength:pattern==0?ClawTelegraphLength:RockTelegraphLength);
         }
         private void Recovery()
         {state=5;warning.Hide();actor.Play("Recovery",true);until=Time.time+(aquatic?(charges>1?.25f:health<=12?1.7f:1.4f):pattern==0?1:pattern==1?1.3f:1.4f);}
@@ -151,14 +174,23 @@ namespace JuanCapi
         private void Damage(int amount)
         {
             if(Game?.CanPlay!=true||!Fighting||state==1||health<=0)return;
-            health=Mathf.Max(0,health-amount);PlasmaEffects.Burst(transform.position+Vector3.up*(aquatic?0:1),Color.cyan,.65f);
-            if(health==0){if(!aquatic)CampaignAudio.Play("hit",false,true);state=6;until=Time.time+.65f;actor.Play("Hurt",true);warning.Hide();CampaignProjectile.ClearHostile();GetComponent<Collider2D>().enabled=false;}
+            health=Mathf.Max(0,health-amount);
+            GameFeel.Flash(Renderers,HitFlashDuration);
+            Vector2 hitCenter=BodyCenter;
+            PlasmaEffects.Burst(hitCenter,Color.cyan,HitBurstRadius);
+            if(health==0)
+            {
+                if(!aquatic)CampaignAudio.Play("hit",false,true);state=6;until=Time.time+.65f;actor.Play("Hurt",true);warning.Hide();CampaignProjectile.ClearHostile();GetComponent<Collider2D>().enabled=false;
+                PlasmaEffects.Burst(hitCenter,Color.cyan,DeathBurstRadius);
+                GameFeel.Shake(DeathShakeAmplitude,DeathShakeDuration);
+            }
         }
         private void ConfirmVictory()
         {
             string id=aquatic?"CAIMAN_WATER":"CAIMAN_LAND";
             if(!Game.Transaction(d=>{if(d.defeated.Contains(id))return false;d.defeated.Add(id);d.x=aquatic?92:104;d.y=aquatic?8:.08f;d.z=0;d.hasPosition=true;return true;},aquatic?"La abrazadera se ha desprendido":"El caimán huye hacia el agua"))return;
             Gates(false);Game.UI.EncounterMeter(0,Maximum,false,"",CampaignArt.Current.caimanPortrait);
+            EnemyLoot.DropBoss(BodyCenter,id,aquatic);
             if(aquatic){state=8;actor.Defeat();GetComponent<Collider2D>().enabled=false;}
             else {state=7;started=Time.time;actor.Play("Escape",true);}
         }

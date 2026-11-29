@@ -20,15 +20,17 @@ namespace JuanCapi
             if(retiring)return;retiring=true;deathStarted=Time.time;deathScale=transform.localScale;
             Play("Death",true);CampaignAudio.Play("death",false,true);
         }
+        public void AlignFeetNow()
+        {
+            if(sprite==null||!groundFeet||sprite.sprite==null)return;
+            if(footprints==null)footprints=Resources.Load<SpriteFootprints>("Campaign/Footprints");
+            float bottom=footprints!=null?footprints.Bottom(sprite.sprite):sprite.sprite.bounds.min.y;
+            sprite.transform.localPosition=new Vector3(0,groundOffset-bottom,0);
+        }
         private void LateUpdate()
         {
             if(sprite==null)return;
-            if(groundFeet&&sprite.sprite!=null)
-            {
-                if(footprints==null)footprints=Resources.Load<SpriteFootprints>("Campaign/Footprints");
-                float bottom=footprints!=null?footprints.Bottom(sprite.sprite):sprite.sprite.bounds.min.y;
-                sprite.transform.localPosition=new Vector3(0,groundOffset-bottom,0);
-            }
+            AlignFeetNow();
             if(retiring)
             {
                 float t=Time.time-deathStarted;

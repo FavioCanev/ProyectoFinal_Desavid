@@ -17,7 +17,8 @@ namespace JuanCapi.Editor
             FoundationValidation.RunAndBuild();var report=new Report();Action<bool,string> check=(v,s)=>(v?report.passed:report.failed).Add(s);
             var clips=Resources.LoadAll<AudioClip>("Audio");check(clips.Length==40,"40 pistas y efectos originales importados");
             foreach(var c in clips)check(c.samples>0&&c.channels==2&&c.length>.04f,"Audio válido: "+c.name);
-            check(EditorBuildSettings.scenes.Count(s=>s.enabled)==9,"Nueve escenas incluidas");
+            bool hasMansion=File.Exists("Assets/Scenes/LaMansion.unity");int expectedScenes=hasMansion?10:9;
+            check(EditorBuildSettings.scenes.Count(s=>s.enabled)==expectedScenes&&(!hasMansion||EditorBuildSettings.scenes.Any(s=>s.enabled&&s.path=="Assets/Scenes/LaMansion.unity")),"Escenas habilitadas en Build Settings ("+expectedScenes+")");
             string dir=Path.Combine(output,"PruebasDatos",Guid.NewGuid().ToString("N"));var records=new TrialRecords(dir);
             var first=new TrialRecord{campaignId="trial-test",chapter=1,dateUtc=DateTime.UtcNow.ToString("o"),seconds=120.125,deaths=2};
             check(first.RankedMilliseconds==150125,"Penalización de 15 segundos y precisión de milisegundos");

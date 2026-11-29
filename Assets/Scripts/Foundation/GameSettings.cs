@@ -20,7 +20,7 @@ namespace JuanCapi
             new KeyBinding("Izquierda", KeyCode.A), new KeyBinding("Derecha", KeyCode.D),
             new KeyBinding("Saltar", KeyCode.Space), new KeyBinding("Atacar", KeyCode.Mouse0),
             new KeyBinding("Dash", KeyCode.LeftShift), new KeyBinding("Escudo", KeyCode.Mouse1),
-            new KeyBinding("Interactuar", KeyCode.E), new KeyBinding("Consumible", KeyCode.F),
+            new KeyBinding("Interactuar", KeyCode.E), new KeyBinding("Concentrar", KeyCode.F),
             new KeyBinding("Cambiar arma", KeyCode.Q), new KeyBinding("Nadar arriba", KeyCode.W),
             new KeyBinding("Nadar abajo", KeyCode.S)
         };
@@ -80,19 +80,70 @@ namespace JuanCapi
         public static System.Func<string,bool> ValidationDown,ValidationHeld;
         public static System.Func<Vector3> ValidationPointer;
         #endif
+        // Soporte de mando Xbox (esquema Hollow Knight). Se usa Input System con nombres calificados para no chocar con otros tipos.
+        const float StickDead = .35f, TriggerThreshold = .5f;
+        private const string ConsumableAction = "Consumible"; // Nombre de la acción para usar consumibles medicinales (mandarinas)
+        private const string ConsumablePadLabel = "R3"; // Etiqueta del botón del stick derecho en mando para consumibles
+        static readonly string[] PadActions = { "Izquierda", "Derecha", "Saltar", "Atacar", "Dash", "Escudo", "Interactuar", "Concentrar", "Cambiar arma", "Nadar arriba", "Nadar abajo", ConsumableAction };
+        static readonly bool[] padNow = new bool[PadActions.Length], padPrev = new bool[PadActions.Length];
+        static int padFrame = -1;
+        /// <summary>true si el ultimo dispositivo usado fue el mando (no teclado/raton).</summary>
+        public static bool UsingGamepad { get; private set; }
+        // Estado del mando para una accion.
+        static bool PadRaw(UnityEngine.InputSystem.Gamepad pad, string action, bool held)
+        {
+            var stick = pad.leftStick.ReadValue(); var dpad = pad.dpad;
+            bool up = stick.y > StickDead || dpad.up.isPressed;
+            switch (action)
+            {
+                case "Izquierda": return stick.x < -StickDead || dpad.left.isPressed;
+                case "Derecha": return stick.x > StickDead || dpad.right.isPressed;
+                case "Nadar arriba": return up;
+                case "Nadar abajo": return stick.y < -StickDead || dpad.down.isPressed;
+                case "Saltar": return pad.buttonSouth.isPressed;
+                case "Atacar": return pad.buttonWest.isPressed;
+                case "Dash": return pad.rightTrigger.ReadValue() > TriggerThreshold;
+                case "Escudo": return pad.rightShoulder.isPressed;
+                case "Concentrar": return pad.buttonEast.isPressed;
+                case "Interactuar": return pad.buttonNorth.isPressed;
+                case "Cambiar arma": return pad.leftTrigger.ReadValue() > TriggerThreshold;
+                case ConsumableAction: return pad.rightStickButton.isPressed;
+            }
+            return false;
+        }
+        // Se actualiza una sola vez por frame: guarda el estado anterior (para flancos) y decide el ultimo dispositivo usado.
+        static void PadRefresh()
+        {
+            if (padFrame == Time.frameCount) return; padFrame = Time.frameCount;
+            var pad = UnityEngine.InputSystem.Gamepad.current; var kb = UnityEngine.InputSystem.Keyboard.current; var mouse = UnityEngine.InputSystem.Mouse.current;
+            for (int i = 0; i < PadActions.Length; i++) { padPrev[i] = padNow[i]; padNow[i] = pad != null && PadRaw(pad, PadActions[i], false); }
+            bool kbMouse = (kb != null && kb.anyKey.wasPressedThisFrame) || (mouse != null && (mouse.delta.ReadValue().sqrMagnitude > 0 || mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame));
+            bool padActive = pad != null && (System.Array.IndexOf(padNow, true) >= 0 || pad.startButton.isPressed || pad.selectButton.isPressed || pad.rightStick.ReadValue().magnitude > StickDead || pad.rightStickButton.isPressed);
+            if (kbMouse) UsingGamepad = false; else if (padActive) UsingGamepad = true;
+        }
+        static bool PadDown(string action) { PadRefresh(); int i = System.Array.IndexOf(PadActions, action); return i >= 0 && padNow[i] && !padPrev[i]; }
+        static bool PadHeld(string action) { PadRefresh(); var pad = UnityEngine.InputSystem.Gamepad.current; return pad != null && PadRaw(pad, action, true); }
+        /// <summary>Boton Start recien pulsado (pausa).</summary>
+        public static bool StartDown() { var pad = UnityEngine.InputSystem.Gamepad.current; return pad != null && pad.startButton.wasPressedThisFrame; }
+        /// <summary>Dirección arriba mantenida (W, flecha arriba, stick o cruceta arriba) para ataques direccionales.</summary>
+        public static bool UpHeld() => Held("Nadar arriba") || Input.GetKey(KeyCode.UpArrow);
+        /// <summary>Dirección abajo mantenida (S, flecha abajo, stick o cruceta abajo) para ataques hacia abajo/pogo.</summary>
+        public static bool DownHeld() => Held("Nadar abajo") || Input.GetKey(KeyCode.DownArrow);
         public static bool Down(string action)
         {
             #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(ValidationDown!=null)return ValidationDown(action);
             #endif
-            return Input.GetKeyDown(Key(action));
+            var key = Key(action);
+            return (key != KeyCode.None && Input.GetKeyDown(key)) || PadDown(action);
         }
         public static bool Held(string action)
         {
             #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(ValidationHeld!=null)return ValidationHeld(action);
             #endif
-            return Input.GetKey(Key(action));
+            var key = Key(action);
+            return (key != KeyCode.None && Input.GetKey(key)) || PadHeld(action);
         }
         public static KeyCode Key(string action) => GameRuntime.Instance?.Settings.Key(action) ?? KeyCode.None;
         public static Vector3 PointerWorld(Vector3 plane)
@@ -100,6 +151,15 @@ namespace JuanCapi
             #if UNITY_EDITOR || DEVELOPMENT_BUILD
             if(ValidationPointer!=null)return ValidationPointer();
             #endif
+            PadRefresh();
+            if(UsingGamepad)
+            {
+                // Con mando: apunta con el stick derecho, o al frente del jugador si esta quieto.
+                var aim=UnityEngine.InputSystem.Gamepad.current.rightStick.ReadValue();
+                if(aim.magnitude>StickDead)return plane+(Vector3)aim.normalized*4;
+                var p=GameRuntime.Instance!=null?GameRuntime.Instance.Player:null;
+                return plane+new Vector3(p!=null?p.Facing:1,0,0)*4;
+            }
             if(Camera.main==null)return plane;
             var mouse=Input.mousePosition;mouse.z=Mathf.Abs(Camera.main.transform.position.z-plane.z);
             var world=Camera.main.ScreenToWorldPoint(mouse);world.z=plane.z;
@@ -107,7 +167,22 @@ namespace JuanCapi
         }
         public static string Label(string action)
         {
+            PadRefresh();
+            if (UsingGamepad)
+                switch (action)
+                {
+                    case "Saltar": return "A";
+                    case "Atacar": return "X";
+                    case "Concentrar": return "B";
+                    case "Escudo": return "RB";
+                    case "Interactuar": return "Y";
+                    case "Dash": return "RT";
+                    case ConsumableAction: return ConsumablePadLabel;
+                    case "Cambiar arma": return "LT";
+                    default: return "Stick";
+                }
             var key = Key(action);
+            if (key == KeyCode.None) return action == ConsumableAction ? "" : "—";
             if (key == KeyCode.Mouse0) return "Clic izq.";
             if (key == KeyCode.Mouse1) return "Clic der.";
             if (key == KeyCode.Space) return "Espacio";

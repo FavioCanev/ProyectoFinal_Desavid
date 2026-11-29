@@ -67,18 +67,27 @@ namespace JuanCapi.Editor
             if(material==null){material=new Material(Shader.Find("JuanCapi/EnvironmentCutout"));AssetDatabase.CreateAsset(material,Folder+"/EnvironmentCutout.mat");}
             material.color=Color.white;EditorUtility.SetDirty(material);CreatePrefabs();
             var report=new List<string>();
-            foreach(string name in new[]{"LV1","AmazoniaTerrestre","AmazoniaAcuatica","MinerTown"})
-            {
-                var scene=EditorSceneManager.OpenScene("Assets/Scenes/"+name+".unity");
-                if(GameObject.Find("Colección de entornos V2")!=null)throw new Exception("This scene is already decorated. Start from the saved pre-upgrade scene to preserve manual edits.");
-                string before=CollisionSignature();decoration=new GameObject("Colección de entornos V2").transform;
-                if(name=="LV1")Sierra();else if(name=="MinerTown")Mine();else Swamp(name=="AmazoniaAcuatica");
-                if(before!=CollisionSignature())throw new Exception("A collider changed in "+name);
-                int count=Object.FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include).Count(r=>r.sharedMaterial==material);
-                report.Add(name+": "+count+" sprites de la colección; colliders y transformaciones físicas idénticos.");
-                EditorSceneManager.SaveScene(scene);
-            }
+            foreach(string name in new[]{"LV1","AmazoniaTerrestre","AmazoniaAcuatica","MinerTown"})report.Add(Decorate(name));
             AssetDatabase.SaveAssets();File.WriteAllLines(Path.Combine(Output,"Integracion.txt"),report);EditorSceneManager.OpenScene("Assets/Scenes/Menu.unity");
+        }
+        /// <summary>Solo MinerTown, recién construida por MineBuilder (la usa la reconstrucción con Las Capatazas).</summary>
+        public static void ApplyToMinerTown()
+        {
+            Directory.CreateDirectory(Output);Directory.CreateDirectory(Folder+"/Sprites");AssetDatabase.Refresh();
+            industrial=Import("Industrial",3);machinery=Import("Machinery",3);nature=Import("Nature",2);refuges=Import("Refuges",2);
+            material=AssetDatabase.LoadAssetAtPath<Material>(Folder+"/EnvironmentCutout.mat");
+            Decorate("MinerTown");AssetDatabase.SaveAssets();
+        }
+        static string Decorate(string name)
+        {
+            var scene=EditorSceneManager.OpenScene("Assets/Scenes/"+name+".unity");
+            if(GameObject.Find("Colección de entornos V2")!=null)throw new Exception("This scene is already decorated. Start from the saved pre-upgrade scene to preserve manual edits.");
+            string before=CollisionSignature();decoration=new GameObject("Colección de entornos V2").transform;
+            if(name=="LV1")Sierra();else if(name=="MinerTown")Mine();else Swamp(name=="AmazoniaAcuatica");
+            if(before!=CollisionSignature())throw new Exception("A collider changed in "+name);
+            int count=Object.FindObjectsByType<SpriteRenderer>(FindObjectsInactive.Include).Count(r=>r.sharedMaterial==material);
+            EditorSceneManager.SaveScene(scene);
+            return name+": "+count+" sprites de la colección; colliders y transformaciones físicas idénticos.";
         }
         static void CreatePrefabs()
         {

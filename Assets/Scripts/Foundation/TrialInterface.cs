@@ -30,7 +30,7 @@ namespace JuanCapi
         public void TrialResults()
         {
             var r=Game.TrialResult;if(r==null)return;
-            Begin("trial-result","RETO COMPLETADO",Game.TrialSaveError??(Game.TrialImproved?"Nueva mejor marca":"Tu mejor marca se conserva"));
+            Begin("trial-result","RETO COMPLETADO",Game.TrialSaveError??(Game.TrialImproved?"Nueva mejor marca":"Tu mejor marca se conserva"),Game.ToMenu);
             var medalColor=r.Medal=="Oro"?Gold:r.Medal=="Plata"?new Color(.78f,.85f,.9f):r.Medal=="Bronce"?new Color(.78f,.49f,.29f):Cyan;
             Symbol(page,r.Medal=="Completado"?SymbolGraphic.Shape.Check:SymbolGraphic.Shape.Medal,570,170,110,medalColor);
             Label(page,r.Medal.ToUpperInvariant(),240,295,800,60,38,TextAnchor.MiddleCenter,Gold);

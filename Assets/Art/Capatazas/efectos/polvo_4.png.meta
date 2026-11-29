@@ -1,0 +1,639 @@
+fileFormatVersion: 2
+guid: 027a405002b74cd4ea8c26ede9c1cbef
+TextureImporter:
+  internalIDToNameTable:
+  - first:
+      213: 6639023237334234805
+    second: polvo_4_0
+  - first:
+      213: 8622741884172268829
+    second: polvo_4_1
+  - first:
+      213: -8604350098313731088
+    second: polvo_4_2
+  - first:
+      213: -8653286982476426264
+    second: polvo_4_3
+  - first:
+      213: -6495778629343876725
+    second: polvo_4_4
+  - first:
+      213: 6674276397412785629
+    second: polvo_4_5
+  - first:
+      213: -548389785930540572
+    second: polvo_4_6
+  - first:
+      213: 7551469761935943716
+    second: polvo_4_7
+  - first:
+      213: -6876665936056391045
+    second: polvo_4_8
+  - first:
+      213: 1748938061004455047
+    second: polvo_4_9
+  - first:
+      213: -2783603659558163872
+    second: polvo_4_10
+  - first:
+      213: -5735228192050474079
+    second: polvo_4_11
+  - first:
+      213: -7426444318536030631
+    second: polvo_4_12
+  - first:
+      213: -2024596856712744241
+    second: polvo_4_13
+  - first:
+      213: 4459455542035760802
+    second: polvo_4_14
+  - first:
+      213: -5759717952063108617
+    second: polvo_4_15
+  - first:
+      213: 7480426290906049435
+    second: polvo_4_16
+  - first:
+      213: -2915704266371627161
+    second: polvo_4_17
+  - first:
+      213: 8640139928592627986
+    second: polvo_4_18
+  - first:
+      213: -93269780802782950
+    second: polvo_4_19
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 0
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 1
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 1
+  spriteExtrude: 1
+  spriteMeshType: 0
+  alignment: 9
+  spritePivot: {x: 0.5, y: 0.05}
+  spritePixelsToUnits: 100
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationMethod: 0
+  spriteTessellationDetail: -1
+  spriteGeometrySubdivision: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 0
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: polvo_4_0
+      rect:
+        serializedVersion: 2
+        x: 211
+        y: 313
+        width: 7
+        height: 7
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 5b6fed4957c822c50800000000000000
+      internalID: 6639023237334234805
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_1
+      rect:
+        serializedVersion: 2
+        x: 260
+        y: 283
+        width: 74
+        height: 61
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: d1578f3fe022aa770800000000000000
+      internalID: 8622741884172268829
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_2
+      rect:
+        serializedVersion: 2
+        x: 28
+        y: 204
+        width: 65
+        height: 65
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 0f3a9e26c25379880800000000000000
+      internalID: -8604350098313731088
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_3
+      rect:
+        serializedVersion: 2
+        x: 120
+        y: 263
+        width: 63
+        height: 36
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 8e31bf5265959e780800000000000000
+      internalID: -8653286982476426264
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_4
+      rect:
+        serializedVersion: 2
+        x: 210
+        y: 183
+        width: 156
+        height: 94
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: b896262b0cb5ad5a0800000000000000
+      internalID: -6495778629343876725
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_5
+      rect:
+        serializedVersion: 2
+        x: 137
+        y: 253
+        width: 11
+        height: 8
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: ddd1098850bcf9c50800000000000000
+      internalID: 6674276397412785629
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_6
+      rect:
+        serializedVersion: 2
+        x: 66
+        y: 137
+        width: 91
+        height: 107
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 4e9582b256ab368f0800000000000000
+      internalID: -548389785930540572
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_7
+      rect:
+        serializedVersion: 2
+        x: 146
+        y: 179
+        width: 35
+        height: 28
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 428ab443db53cc860800000000000000
+      internalID: 7551469761935943716
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_8
+      rect:
+        serializedVersion: 2
+        x: 240
+        y: 176
+        width: 19
+        height: 10
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: b7a645ae3cc2190a0800000000000000
+      internalID: -6876665936056391045
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_9
+      rect:
+        serializedVersion: 2
+        x: 359
+        y: 179
+        width: 15
+        height: 16
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 78cb45476e9754810800000000000000
+      internalID: 1748938061004455047
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_10
+      rect:
+        serializedVersion: 2
+        x: 57
+        y: 129
+        width: 24
+        height: 23
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 06aee844837ae59d0800000000000000
+      internalID: -2783603659558163872
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_11
+      rect:
+        serializedVersion: 2
+        x: 145
+        y: 33
+        width: 141
+        height: 132
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 1a3960b88506860b0800000000000000
+      internalID: -5735228192050474079
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_12
+      rect:
+        serializedVersion: 2
+        x: 290
+        y: 96
+        width: 25
+        height: 39
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 95621714d38ffe890800000000000000
+      internalID: -7426444318536030631
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_13
+      rect:
+        serializedVersion: 2
+        x: 57
+        y: 3
+        width: 129
+        height: 70
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: fc2b346b2ef27e3e0800000000000000
+      internalID: -2024596856712744241
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_14
+      rect:
+        serializedVersion: 2
+        x: 311
+        y: 71
+        width: 9
+        height: 10
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 2a640b2303b23ed30800000000000000
+      internalID: 4459455542035760802
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_15
+      rect:
+        serializedVersion: 2
+        x: 183
+        y: 13
+        width: 6
+        height: 6
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 7f986d4f90f5110b0800000000000000
+      internalID: -5759717952063108617
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_16
+      rect:
+        serializedVersion: 2
+        x: 204
+        y: 8
+        width: 6
+        height: 7
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: b9ba2fd1410dfc760800000000000000
+      internalID: 7480426290906049435
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_17
+      rect:
+        serializedVersion: 2
+        x: 211
+        y: 3
+        width: 128
+        height: 53
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 76704d4fa665987d0800000000000000
+      internalID: -2915704266371627161
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_18
+      rect:
+        serializedVersion: 2
+        x: 344
+        y: 12
+        width: 7
+        height: 7
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: 219be65dc71f7e770800000000000000
+      internalID: 8640139928592627986
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: polvo_4_19
+      rect:
+        serializedVersion: 2
+        x: 195
+        y: 4
+        width: 7
+        height: 7
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: -1
+      bones: []
+      spriteID: a19b8f6e0a3a4bef0800000000000000
+      internalID: -93269780802782950
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    outline: []
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: 5e97eb03825dee720800000000000000
+    internalID: 0
+    vertices: []
+    indices: 
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries: []
+    nameFileIdTable:
+      polvo_4_0: 6639023237334234805
+      polvo_4_1: 8622741884172268829
+      polvo_4_10: -2783603659558163872
+      polvo_4_11: -5735228192050474079
+      polvo_4_12: -7426444318536030631
+      polvo_4_13: -2024596856712744241
+      polvo_4_14: 4459455542035760802
+      polvo_4_15: -5759717952063108617
+      polvo_4_16: 7480426290906049435
+      polvo_4_17: -2915704266371627161
+      polvo_4_18: 8640139928592627986
+      polvo_4_19: -93269780802782950
+      polvo_4_2: -8604350098313731088
+      polvo_4_3: -8653286982476426264
+      polvo_4_4: -6495778629343876725
+      polvo_4_5: 6674276397412785629
+      polvo_4_6: -548389785930540572
+      polvo_4_7: 7551469761935943716
+      polvo_4_8: -6876665936056391045
+      polvo_4_9: 1748938061004455047
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

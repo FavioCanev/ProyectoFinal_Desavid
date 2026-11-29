@@ -5,6 +5,11 @@ namespace JuanCapi
     public sealed class JourneyValidation:MonoBehaviour
     {
         [Serializable] private class Report{public List<string> passed=new List<string>();public List<string> failed=new List<string>();public double seconds;public int deaths;}
+        private const float MineFinalValveX=163f; // Posición X de la válvula principal tras vencer al Director
+        private const float MineMansionDoorX=172f; // Posición X de la puerta hacia La Mansión al final de MinerTown
+        private const float MansionCapatazasX=175f; // Posición X que activa la arena de Las Capatazas en La Mansión
+        private const float MansionEpilogueX=206f; // Posición X del tramo de epílogo tras vencer a Las Capatazas
+        private const string LaMansionSceneId="LaMansion"; // Identificador de la escena final de la campaña
         private Report report=new Report();private string output,step,campaignBytes;private int trial;private float deadline,nextSnapshot;private bool ending;private Vector3 pointer;
         private HashSet<string> held=new HashSet<string>();private Dictionary<string,int> pressed=new Dictionary<string,int>();
         private GameRuntime Game=>GameRuntime.Instance;
@@ -23,7 +28,12 @@ namespace JuanCapi
             if(trial==0){while(SierraLevel.Current.IntroRunning)yield return null;}
             if(trial==0||trial==1){step="Sierra";yield return Route1();Check(Game.Data.sierraFinished,"Sierra finalizada mediante controles normales");if(!Game.Data.sierraFinished){Finish();yield break;}if(trial==0){Click("Ir al pantano");yield return WaitScene();yield return new WaitForSeconds(.3f);}}
             if(trial==0||trial==2){step="Pantano";yield return Route2();Check(Game.Data.swampFinished,"Pantano terrestre y acuático finalizado");if(!Game.Data.swampFinished){Finish();yield break;}if(trial==0){Click("Ir a MinerTown");yield return WaitScene();yield return new WaitForSeconds(.3f);}}
-            if(trial==0||trial==3){step="MinerTown";yield return Route3();Check(trial>0?Game.TrialFinished:Game.Data.epilogueSeen,"Director y cierre final completados");}
+            if(trial==0||trial==3){step="MinerTown";yield return Route3();Check(trial>0?Game.TrialFinished:Game.Data.doubleJump&&Game.Data.collected.Contains("M06_VALVE"),"Director, doble salto y cierre de MinerTown completados");}
+            if(trial==0&&Game.Data.doubleJump&&Game.Data.collected.Contains("M06_VALVE"))
+            {
+                if(Application.CanStreamedLevelBeLoaded(LaMansionSceneId)){step="La Mansión";yield return Route4();Check(Game.Data.epilogueSeen,"La Mansión, Las Capatazas y epílogo completados");}
+                else Check(false,"Escena LaMansion pendiente de construir y añadir a Build Settings");
+            }
             Finish();
         }
         private void Click(string name){var b=FindObjectsByType<Button>().FirstOrDefault(x=>x.name==name&&x.interactable);Check(b!=null,"Transición disponible: "+name);b?.onClick.Invoke();}
@@ -350,11 +360,37 @@ step="acceso de servicio";yield return Capture("01-cantera");
 
 
             if(!Game.CanPlay||!Game.Data.defeated.Contains("DIRECTOR")){Finish();yield break;}
-
-
-            yield return R3Walk(160);Pulse("Interactuar");yield return new WaitForSecondsRealtime(3);
-            if(!Game.IsTrial){float limit=Time.realtimeSinceStartup+20;while(MineLevel.Current.EndingRunning&&Time.realtimeSinceStartup<limit)yield return null;}
-
+            Check(Game.Data.doubleJump,"Director otorga doble salto");
+            yield return R3Walk(MineFinalValveX);Pulse("Interactuar");yield return new WaitForSeconds(.35f);
+            if(Game.IsTrial)yield break;
+            yield return R3Walk(MineMansionDoorX);
+            if(Application.CanStreamedLevelBeLoaded(LaMansionSceneId)){Pulse("Interactuar");yield return WaitScene();yield return new WaitForSeconds(.3f);}
+        }
+        private IEnumerator Route4()
+        {
+            Check(Game.Data.scene==LaMansionSceneId&&MansionLevel.Current!=null,"Entrada a La Mansión desde MinerTown");
+            if(MansionLevel.Current==null)yield break;
+            step="capatazas";yield return R4Walk(MansionCapatazasX);
+            float capEnd=Time.realtimeSinceStartup+120,capHit=0;
+            while(Game.CanPlay&&!Game.Data.defeated.Contains(CapatazasBoss.DefeatedId)&&Time.realtimeSinceStartup<capEnd)
+            {
+                if(Time.realtimeSinceStartup>=capHit&&MansionLevel.Current!=null&&MansionLevel.Current.sisters!=null)
+                {capHit=Time.realtimeSinceStartup+.3f;foreach(var sis in MansionLevel.Current.sisters.sisters)if(sis!=null&&sis.gameObject.activeInHierarchy&&sis.body!=null&&sis.body.enabled&&!sis.Defeated)sis.PlasmaHit(sis.transform.position,3);}
+                yield return null;
+            }
+            Check(Game.Data.defeated.Contains(CapatazasBoss.DefeatedId),"Las Capatazas derrotadas en La Mansión");
+            step="epílogo";yield return R4Walk(MansionEpilogueX);
+            float limit=Time.realtimeSinceStartup+25;while(!Game.Data.epilogueSeen&&Time.realtimeSinceStartup<limit)yield return null;
+        }
+        private IEnumerator R4Walk(float x)
+        {
+            float end=Time.realtimeSinceStartup+60;while(Game.CanPlay&&Mathf.Abs(Game.Player.transform.position.x-x)>.25f&&Time.realtimeSinceStartup<end)
+            {
+                held.Clear();var p=Game.Player;float px=p.transform.position.x,dir=Mathf.Sign(x-px);held.Add(dir>0?"Derecha":"Izquierda");
+                if(p.EnSuelo&&(Physics2D.Raycast(p.transform.position+Vector3.up*.6f,new Vector2(dir,0),1.1f,1<<3)||Physics2D.Raycast(p.transform.position+Vector3.up*1.1f,new Vector2(dir,0),1.1f,1<<3)))Pulse("Saltar");
+                if(Game.Data.equippedWeapon=="sword")held.Add("Atacar");if(Game.Data.healthQuarters<=6&&Game.Data.fruit>0)Pulse("Consumible");yield return null;
+            }
+            held.Clear();yield return new WaitForSeconds(.15f);
         }
         private IEnumerator R3Walk(float x)
         {

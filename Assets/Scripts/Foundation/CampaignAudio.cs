@@ -4,6 +4,11 @@ namespace JuanCapi
 {
     public sealed class CampaignAudio:MonoBehaviour
     {
+        private const string LaMansionSceneId="LaMansion"; // Identificador de la calle nocturna de La Mansión
+        private const string MansionArenaSceneId="MansionArena"; // Identificador de la arena final de Las Capatazas
+        private const string MansionMusicTrack="mansion"; // Pista musical preferida para La Mansión si existe en Resources
+        private const string MineMusicTrack="mine"; // Pista musical de respaldo para La Mansión (compartida con MinerTown)
+        private const string NightWindAmbience="wind"; // Ambiente nocturno para La Mansión en lugar del pantano
         public static CampaignAudio Current {get;private set;}
         private readonly Dictionary<string,AudioClip> clips=new Dictionary<string,AudioClip>();
         private readonly Dictionary<string,float> last=new Dictionary<string,float>();
@@ -32,14 +37,17 @@ namespace JuanCapi
         private void Update()
         {
             if(Game?.UI==null)return;
-            bool boss=SierraLevel.Current?.boss.Fighting==true||SwampLevel.Current?.boss.Fighting==true||MineLevel.Current?.boss.Fighting==true;
-            string desired=Game.Data==null?"menu":Game.Data.completed&&Game.Cinematic?"epilogue":boss?"boss":Game.Data.scene=="LV1"?"sierra":Game.Data.scene=="MinerTown"?"mine":Game.Player?.aquatic==true?"water":"swamp";
+            bool mansionBoss=MansionLevel.Current!=null&&MansionLevel.Current.sisters!=null&&MansionLevel.Current.sisters.Fighting;
+            bool inMansion=Game.Data!=null&&(Game.Data.scene==LaMansionSceneId||Game.Data.scene==MansionArenaSceneId);
+            bool boss=SierraLevel.Current?.boss.Fighting==true||SwampLevel.Current?.boss.Fighting==true||MineLevel.Current?.boss.Fighting==true||mansionBoss;
+            string mansionTrack=clips.ContainsKey(MansionMusicTrack)?MansionMusicTrack:MineMusicTrack;
+            string desired=Game.Data==null?"menu":Game.Data.completed&&Game.Cinematic?"epilogue":boss?"boss":Game.Data.scene=="LV1"?"sierra":Game.Data.scene=="MinerTown"?"mine":inMansion?mansionTrack:Game.Player?.aquatic==true?"water":"swamp";
             if(track!=desired&&clips.TryGetValue(desired,out var clip)){track=desired;active=1-active;music[active].clip=clip;music[active].Play();blend=0;}
             blend=Mathf.MoveTowards(blend,1,Time.unscaledDeltaTime*.6f);float gain=Game.Settings.music*(Game.UI.ScreenName=="cinematic"?.42f:Game.UI.IsOpen&&Game.Data!=null?.25f:.48f);
             music[active].volume=gain*blend;music[1-active].volume=gain*(1-blend);if(blend==1&&music[1-active].isPlaying)music[1-active].Stop();
-            string env=Game.Data==null?"wind":Game.Player?.aquatic==true?"underwater":Game.Data.scene=="MinerTown"?"factory":Game.Data.scene=="LV1"?"wind":"wetland";
+            string env=Game.Data==null?"wind":Game.Player?.aquatic==true?"underwater":Game.Data.scene=="MinerTown"?"factory":Game.Data.scene=="LV1"||inMansion?NightWindAmbience:"wetland";
             if(environment!=env&&clips.TryGetValue(env,out var ac)){environment=env;ambient.clip=ac;ambient.Play();}
-            ambient.volume=Game.Settings.ambience*.12f;bool pause=Game.Data!=null&&!Game.CanPlay&&!Game.Cinematic;
+            ambient.volume=Game.Settings.ambience*.12f;bool pause=Game.Data!=null&&!Game.CanPlay&&!Game.Cinematic&&MansionLevel.Current?.EnteringMansion!=true;
             if(pause!=paused){paused=pause;foreach(var s in voices){if(pause)s.Pause();else s.UnPause();}if(pause)ambient.Pause();else ambient.UnPause();}
             if(Game.Player==null||!Game.CanPlay)return;
             var p=Game.Player;if(previousPlayer!=p){previousPlayer=p;previousState=null;swing=p.AttackSequence;}

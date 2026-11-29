@@ -12,6 +12,10 @@ namespace JuanCapi
     {
         [Serializable] private class Report{public List<string> passed=new List<string>();public List<string> failed=new List<string>();}
         [Serializable] private class Snapshot{public string scene,screen,step,boss;public float x,y,energy;public int hearts,bossHealth,phase,reflected;}
+        private const float FinalValveX=163f; // Posición X de la válvula principal tras la arena del Director
+        private const float MansionDoorX=172f; // Posición X de la puerta hacia La Mansión
+        private const string LaMansionSceneId="LaMansion"; // Identificador de la escena destino
+        private const string MansionEntryCheckpoint="CP_X01"; // Checkpoint inicial al cruzar a La Mansión
         private Report report=new Report();private string output,step;private bool ending;private float deadline,nextSnapshot;private Vector3 pointer;
         private readonly HashSet<string> held=new HashSet<string>();private readonly Dictionary<string,int> pressed=new Dictionary<string,int>();
         private GameRuntime Game=>GameRuntime.Instance;private MineLevel Level=>MineLevel.Current;
@@ -33,7 +37,7 @@ namespace JuanCapi
             seed.rescues.AddRange(new[]{"MARA","TICO"});seed.defeated.AddRange(new[]{"RASTREADOR","CAIMAN_LAND","CAIMAN_WATER"});seed.collected.Add("A06_REFLECTED");
             Check(Game.Store.StartNew(seed,true,out _),"Campaña aislada al finalizar el pantano");Game.LoadRecord(Game.Store.Records()[0]);yield return WaitScene();yield return new WaitForSeconds(.3f);
             SwampLevel.Current.FinishLevel();yield return null;Click("Ir a MinerTown");yield return WaitScene();yield return new WaitForSeconds(.3f);
-            Check(Level!=null&&Game.Data.scene=="MinerTown"&&Game.Data.shield&&!Game.Player.aquatic,"Viaje desde pantano conserva equipo y recupera movimiento terrestre");
+            Check(Level!=null&&Game.Data.scene=="MinerTown"&&Game.Data.shield&&!Game.Data.doubleJump&&!Game.Player.aquatic,"Viaje desde pantano conserva equipo, mantiene doble salto bloqueado y recupera movimiento terrestre");
             Check(Game.Store.Records()[0].data.scene=="MinerTown"&&!Game.Data.completed,"Entrada se guarda sin adelantar victoria");step="acceso de servicio";yield return Capture("01-cantera");
             yield return Walk(7);Pulse("Interactuar");yield return new WaitForSeconds(.2f);Check(Game.Data.collected.Contains("M01_SUPPLY"),"Suministros del acceso recogidos");
             yield return Walk(9.3f);yield return ReflectReceiver("M01_REFLECT");Check(Game.Data.collected.Contains("M01_REFLECT")&&!Level.entryGate.activeSelf,"Reflexión abre la compuerta inicial");
@@ -99,20 +103,20 @@ namespace JuanCapi
             Check(Level.boss.ReflectedHits>0&&Level.boss.ArmorBlocks>0,"Blindaje rechaza daño ordinario y abre núcleo al reflejar");
             Check(Level.boss.SummonPeak==2&&FindObjectsByType<MineEnemy>(FindObjectsSortMode.None).Where(e=>e.summoned).All(e=>e.Dead),"Invocación limitada a dos drones y retirada al vencer");
             if(!Game.CanPlay||!Game.Data.defeated.Contains("DIRECTOR")){Finish();yield break;}
-            Check(!Game.Data.completed&&!Level.boss.exit.activeSelf,"Derrotar exotraje deja cierre final pendiente y seguro");
+            Check(Game.Data.doubleJump&&!Game.Data.completed&&!Level.boss.exit.activeSelf&&Level.mansionGate.activeSelf,"Derrotar al Director concede doble salto y deja válvula hacia La Mansión pendiente");
             var victory=Game.Store.Records()[0];Game.LoadRecord(victory);yield return WaitScene();yield return new WaitForSeconds(.25f);
-            Check(Level.boss.Resolved&&!Game.Data.completed&&Game.Data.checkpoint=="CP_M06","Cargar victoria parcial no repite jefe ni completa válvulas");
-            step="cierre y epílogo";yield return Walk(160);Pulse("Interactuar");yield return new WaitForSecondsRealtime(2.5f);
-            Check(Game.Data.completed&&!Game.Data.epilogueSeen&&Level.EndingRunning,"Válvula guarda campaña antes del epílogo");
-            var completed=Game.Store.Records()[0];Check(completed.data.completed&&!completed.data.epilogueSeen,"Copia persistente permite recuperar epílogo interrumpido");yield return Capture("08-epilogo");
-            float heroX=Level.view.transform.position.x;clock=Game.Data.activeSeconds;Game.UI.Pause();yield return new WaitForSecondsRealtime(.4f);Check(Level.view.transform.position.x==heroX&&Game.Data.activeSeconds==clock,"Pausa detiene epílogo y tiempo final");Game.UI.Play();
-            Game.LoadRecord(completed);yield return WaitScene();yield return new WaitForSecondsRealtime(.3f);Check(Level.EndingRunning&&Game.Data.completed&&!Game.Data.epilogueSeen,"Reanudar durante epílogo conserva victoria");
-            float storyEnd=Time.realtimeSinceStartup+20;while(Level.EndingRunning&&Time.realtimeSinceStartup<storyEnd)yield return null;
-            Check(Game.Data.epilogueSeen&&Game.UI.ScreenName=="complete"&&Game.Data.campaignSeconds>=Game.Data.mineSeconds,"Epílogo completo conduce a resultados permanentes");yield return Capture("09-campana-completada");
-            Click("Créditos");yield return null;Check(Game.UI.ScreenName=="credits","Créditos accesibles al finalizar");Game.UI.CampaignResults();
-            var final=Game.Store.Records()[0];double total=Game.Data.campaignSeconds;Game.LoadRecord(final);yield return WaitScene();yield return new WaitForSecondsRealtime(.3f);
-            Check(!Level.EndingRunning&&Game.UI.ScreenName=="complete"&&Game.Store.Records()[0].id==final.id,"Continuar campaña terminada no repite jefe, epílogo ni guardados");
-            Game.UI.Play();yield return new WaitForSeconds(.3f);Check(Game.Data.campaignSeconds==total&&!FindObjectsByType<CampaignProjectile>(FindObjectsSortMode.None).Any(s=>s.hostile),"Exploración final conserva resultado y desactiva amenazas");
+            Check(Level.boss.Resolved&&Game.Data.doubleJump&&!Game.Data.completed&&Game.Data.checkpoint=="CP_M06","Cargar victoria conserva doble salto y no repite jefe");
+            step="válvula y salida a La Mansión";yield return Walk(FinalValveX);Pulse("Interactuar");yield return new WaitForSeconds(.35f);
+            Check(Game.Data.collected.Contains("M06_VALVE")&&!Level.mansionGate.activeSelf&&!Game.Data.completed,"Válvula cierra la descarga y abre el paso hacia La Mansión");
+            yield return Capture("08-puerta-mansion");
+            yield return Walk(MansionDoorX);
+            if(Application.CanStreamedLevelBeLoaded(LaMansionSceneId))
+            {
+                Pulse("Interactuar");yield return WaitScene();yield return new WaitForSeconds(.3f);
+                Check(Game.Data.scene==LaMansionSceneId&&Game.Data.checkpoint==MansionEntryCheckpoint&&MansionLevel.Current!=null,"Puerta final transita a La Mansión en CP_X01");
+                yield return Capture("09-llegada-mansion");
+            }
+            else Check(Level.props.Any(p=>p.kind==MinePropKind.MansionDoor&&p.Usable),"Puerta a La Mansión habilitada (falta construir LaMansion en Build Settings)");
             Finish();
         }
         private IEnumerator Walk(float x)
@@ -172,7 +176,7 @@ namespace JuanCapi
         {
             if(ending||deadline<=0)return;
             if(Time.realtimeSinceStartup>nextSnapshot&&Game?.Player!=null&&Game.Data!=null)
-            {nextSnapshot=Time.realtimeSinceStartup+3;var p=Game.Player.transform.position;File.WriteAllText(Path.Combine(output,"estado.json"),JsonUtility.ToJson(new Snapshot{screen=Game.UI.ScreenName,scene=Game.Data.scene,step=step,x=p.x,y=p.y,hearts=Game.Data.healthQuarters,energy=Game.Data.shieldEnergy,boss=Level?.boss.StateName,bossHealth=Level!=null?Level.boss.health:0,phase=Level!=null?Level.boss.Phase:0,reflected=Level!=null?Level.boss.ReflectedHits:0}));}
+            {nextSnapshot=Time.realtimeSinceStartup+3;var p=Game.Player.transform.position;bool hasBoss=Level!=null&&Level.boss!=null;File.WriteAllText(Path.Combine(output,"estado.json"),JsonUtility.ToJson(new Snapshot{screen=Game.UI.ScreenName,scene=Game.Data.scene,step=step,x=p.x,y=p.y,hearts=Game.Data.healthQuarters,energy=Game.Data.shieldEnergy,boss=hasBoss?Level.boss.StateName:"",bossHealth=hasBoss?Level.boss.health:0,phase=hasBoss?Level.boss.Phase:0,reflected=hasBoss?Level.boss.ReflectedHits:0}));}
             if(Game?.UI.ScreenName=="death"){Check(false,"Derrota durante "+step);ending=true;StartCoroutine(EndCapture());}
             else if(Time.realtimeSinceStartup>deadline){Check(false,"Tiempo máximo agotado: "+step);Finish();}
         }

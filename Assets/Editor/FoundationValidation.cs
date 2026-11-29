@@ -44,6 +44,7 @@ namespace JuanCapi.Editor
             Check(d.Grant(CampaignReward.Dash)&&d.maxHearts==4,"Rastreador concede dash y contenedor");
             Check(d.Grant(CampaignReward.PlasmaGun)&&d.Grant(CampaignReward.PlasmaShield)&&d.maxHearts==5,"Cadena de recompensas del caimán");
             Check(!d.Grant(CampaignReward.PlasmaShield)&&d.maxHearts==5,"Repetir recompensa no duplica corazones");
+            Check(!d.doubleJump&&d.Grant(CampaignReward.DoubleJump)&&d.doubleJump&&!d.Grant(CampaignReward.DoubleJump),"Doble salto comienza bloqueado y es idempotente");
             d.healthQuarters-=3;Check(d.healthQuarters==17,"Representación de cuartos de corazón");
             for(int i=0;i<4;i++)Check(d.Collect("PIECE_"+i,"piece"),"Pieza única "+i);
             Check(d.maxHearts==6&&d.heartPieces==0&&d.healthQuarters==24,"Cuatro piezas crean un corazón y curan");

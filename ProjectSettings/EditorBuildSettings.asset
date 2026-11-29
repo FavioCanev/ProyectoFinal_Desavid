@@ -21,6 +21,12 @@ EditorBuildSettings:
     path: Assets/Scenes/MinerTown.unity
     guid: 188a2cb531dddce468d23c1ca9a1e06f
   - enabled: 1
+    path: Assets/Scenes/LaMansion.unity
+    guid: ab94b7a0cc71a6a41bb34e90c9531e68
+  - enabled: 1
+    path: Assets/Scenes/MansionArena.unity
+    guid: b1ed8c6f582ba3e4a983709a057aa13e
+  - enabled: 1
     path: Assets/Scenes/Art/Sierra.unity
     guid: 4a401ce2029e046418625424b3ae1d09
   - enabled: 1

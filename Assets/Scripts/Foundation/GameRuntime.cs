@@ -10,6 +10,12 @@ namespace JuanCapi
     [DefaultExecutionOrder(-900)]
     public sealed partial class GameRuntime : MonoBehaviour
     {
+        private const string LaMansionSceneId = "LaMansion"; // Identificador de la calle nocturna de La Mansión
+        private const string MansionArenaSceneId = "MansionArena"; // Identificador de la arena final de Las Capatazas
+        private const string LaMansionStreetRegionName = "La Mansión · calle"; // Región visible al recorrer la calle nocturna
+        private const string MansionArenaRegionName = "La Mansión"; // Región visible dentro del salón y la arena final
+        private const string DirectorDefeatedId = "DIRECTOR"; // Identificador persistente del Director derrotado
+        private const float SeamlessFadeInDuration = 0.6f; // Duración del fundido desde negro al entrar en MansionArena
         public static GameRuntime Instance { get; private set; }
         public CampaignStore Store { get; private set; }
         public CampaignData Data { get; private set; }
@@ -20,7 +26,7 @@ namespace JuanCapi
         public bool IsPractice { get; private set; }
         public bool Busy { get; private set; }
         public bool Cinematic { get; set; }
-        public bool CanPlay => Data != null && Player != null && !Busy && !Cinematic && SwampLevel.Current?.Diving!=true && UI != null && !UI.IsOpen && Data.healthQuarters > 0 && !TrialFinished;
+        public bool CanPlay => Data != null && Player != null && !Busy && !Cinematic && SwampLevel.Current?.Diving!=true && MansionLevel.Current?.EnteringMansion!=true && UI != null && !UI.IsOpen && Data.healthQuarters > 0 && !TrialFinished;
         public event Action Changed;
         private bool deathHandled;
         private float autoClock;
@@ -61,7 +67,7 @@ namespace JuanCapi
                 if (canvas.gameObject.scene == scene && canvas.renderMode!=RenderMode.WorldSpace) canvas.gameObject.SetActive(false);
             foreach (var old in FindObjectsByType<PauseMenu>(FindObjectsSortMode.None)) old.enabled = false;
             foreach (var old in FindObjectsByType<GameManager>(FindObjectsSortMode.None)) old.enabled = false;
-            foreach (var old in FindObjectsByType<HealthManager>(FindObjectsSortMode.None)) old.enabled = false;
+            foreach (var old in FindObjectsByType<HealthManager>(FindObjectsInactive.Include, FindObjectsSortMode.None)) old.enabled = false;
             Player = FindFirstObjectByType<PlayerController>(); deathHandled = false; autoClock = 0;
             Cinematic = false;
             if (scene.name == "Menu") { Data = null; UI.MainMenu(); return; }
@@ -75,13 +81,17 @@ namespace JuanCapi
             }
             Data.scene = scene.name;
             if(scene.name=="LV1")Data.region="Quebrada de la sierra";
+            if(scene.name==LaMansionSceneId)Data.region=LaMansionStreetRegionName;
+            if(scene.name==MansionArenaSceneId)Data.region=MansionArenaRegionName;
             var sierra=FindFirstObjectByType<SierraLevel>();
             if(sierra!=null)sierra.Prepare(Data);
             var swamp=FindFirstObjectByType<SwampLevel>();
             if(swamp!=null)swamp.Prepare(Data,IsPractice&&!IsTrial);
             var mine=FindFirstObjectByType<MineLevel>();if(mine!=null)mine.Prepare(Data,IsPractice&&!IsTrial);
+            var mansion=FindFirstObjectByType<MansionLevel>();if(mansion!=null)mansion.Prepare(Data,IsPractice&&!IsTrial);
             if (Data.hasPosition) Player.transform.position = new Vector3(Data.x, Data.y, Data.z);
             else CaptureSafePosition(Player.transform.position);
+            if(mansion!=null&&mansion.view!=null)mansion.view.Snap(Player.transform.position);
             if(mine!=null)Player.SetAquatic(mine.IsWater(Player.transform.position));
             Player.ApplyCampaign();
             var art=CampaignArt.Current;
@@ -91,6 +101,7 @@ namespace JuanCapi
                 foreach(var enemy in FindObjectsByType<EnemyController>(FindObjectsSortMode.None))
                     (enemy.GetComponent<EnemyArtDriver>()??enemy.gameObject.AddComponent<EnemyArtDriver>()).Install(art);
             }
+            LevelContrast.Apply(scene);
             var cameraFollow = FindFirstObjectByType<CameraFollow>();
             if (cameraFollow != null) cameraFollow.transform.position = Player.transform.position + cameraFollow.desplazamiento;
             InstallSceneInteractions(); UI.Play(); NotifyChanged();
@@ -107,16 +118,28 @@ namespace JuanCapi
             if (Busy || record == null) return;
             if (!Application.CanStreamedLevelBeLoaded(record.data.scene)) { UI.Message("Esta escena todavía no está instalada: " + record.data.scene); return; }
             CancelTrial(); Data = record.data.Clone(); IsPractice = false;
+            if (!Data.doubleJump && Data.defeated.Contains(DirectorDefeatedId)) Data.doubleJump = true;
             if (Data.healthQuarters == 0) Data.healthQuarters = Math.Min(12, Data.MaximumHealth);
             LoadScene(Data.scene);
         }
-        private void LoadScene(string scene) { StartCoroutine(ChangeScene(scene)); }
-        private IEnumerator ChangeScene(string scene)
+        public void SetTransitionLock(bool locked) { Busy = locked; }
+        private void LoadScene(string scene, bool seamlessFade = false) { StartCoroutine(ChangeScene(scene, seamlessFade)); }
+        private IEnumerator ChangeScene(string scene, bool seamlessFade)
         {
-            Busy = true; Time.timeScale = 0; UI.Loading();
+            Busy = true; Time.timeScale = 0;
+            if (!seamlessFade) UI.Loading();
             var operation = SceneManager.LoadSceneAsync(scene);
-            if (operation == null) { Busy = false; UI.Message("No se pudo cargar la escena."); yield break; }
+            if (operation == null)
+            {
+                if (seamlessFade) MansionTransitionFade.SetAlpha(0f);
+                Busy = false; UI.Message("No se pudo cargar la escena."); yield break;
+            }
             while (!operation.isDone) yield return null;
+            if (seamlessFade)
+            {
+                Time.timeScale = UI.IsOpen ? 0 : 1;
+                yield return MansionTransitionFade.FadeFromBlack(SeamlessFadeInDuration);
+            }
             Busy = false; ignoreInputFrame = Time.frameCount + 1; Time.timeScale = UI.IsOpen ? 0 : 1;
         }
         public void ToMenu() { if (!Busy) { CancelTrial(); LoadScene("Menu"); } }
@@ -128,10 +151,10 @@ namespace JuanCapi
                 deathHandled = true; Data.deaths++; UI.Death(); return;
             }
             if (!CanPlay) return;
-            if(SierraLevel.Current==null&&SwampLevel.Current==null&&MineLevel.Current==null)WorldInteraction.Tick(this);
+            if(SierraLevel.Current==null&&SwampLevel.Current==null&&MineLevel.Current==null&&MansionLevel.Current==null)WorldInteraction.Tick(this);
             if(fireMustRelease&&!GameInput.Held("Atacar"))fireMustRelease=false;
             Data.activeSeconds += Time.unscaledDeltaTime; autoClock += Time.unscaledDeltaTime;
-            if (GameInput.Down("Consumible") && Data.Use(Data.assignedConsumable)) NotifyChanged();
+            // Los consumibles (fruta/celda) ahora se usan desde el inventario; F/B quedan libres para Concentrar.
             if (GameInput.Down("Cambiar arma") && Data.gun && !Player.aquatic && !Player.InDanger) { Data.equippedWeapon = Data.equippedWeapon == "sword" ? "gun" : "sword"; NotifyChanged(); }
             if (autoClock >= 120 && (Player.EnSuelo||Player.aquatic) && !Player.InDanger) { autoClock = 0; Save(false, "Avance por " + Data.region); }
         }
@@ -149,6 +172,7 @@ namespace JuanCapi
             if(SierraLevel.Current!=null)position=SierraLevel.Current.SafeSavePosition(position);
             if(SwampLevel.Current!=null)position=SwampLevel.Current.SafeSavePosition(position);
             if(MineLevel.Current!=null)position=MineLevel.Current.SafeSavePosition(position);
+            if(MansionLevel.Current!=null)position=MansionLevel.Current.SafeSavePosition(position);
             Data.x = position.x; Data.y = position.y; Data.z = position.z; Data.hasPosition = true;
         }
         public void NotifyChanged() { if (Player != null) Player.ApplyCampaign(); Changed?.Invoke(); }
@@ -156,16 +180,30 @@ namespace JuanCapi
         public bool Travel(string scene,string checkpoint,string region,Vector3 spawn,bool recoverySupply=false)
         {
             if(Busy||Data==null||!Application.CanStreamedLevelBeLoaded(scene))return false;
+            return ExecuteTravel(scene,checkpoint,region,spawn,recoverySupply,false);
+        }
+        public bool TravelSeamless(string scene,string checkpoint,string region,Vector3 spawn,bool recoverySupply=false)
+        {
+            if(Data==null||!Application.CanStreamedLevelBeLoaded(scene))return false;
+            return ExecuteTravel(scene,checkpoint,region,spawn,recoverySupply,true);
+        }
+        private bool ExecuteTravel(string scene,string checkpoint,string region,Vector3 spawn,bool recoverySupply,bool seamlessFade)
+        {
             if(scene=="AmazoniaTerrestre"&&!Data.dash||scene=="AmazoniaAcuatica"&&!Data.gun)return false;
             if(scene=="MinerTown"&&(!Data.shield||!Data.swampFinished))return false;
+            if((scene==LaMansionSceneId||scene==MansionArenaSceneId)&&(!Data.doubleJump||!Data.defeated.Contains(DirectorDefeatedId)))return false;
             var next=Data.Clone();next.scene=scene;next.checkpoint=checkpoint;next.region=region;
             next.x=spawn.x;next.y=spawn.y;next.z=spawn.z;next.hasPosition=true;next.swampLayout=6;
             if(scene=="AmazoniaTerrestre"&&next.swampStarted<=0)next.swampStarted=next.activeSeconds;
             if(scene=="AmazoniaAcuatica")next.equippedWeapon="gun";
             if(scene=="MinerTown"){next.mineLayout=7;if(next.mineStarted<=0)next.mineStarted=next.activeSeconds;}
             var snapshot=next.Clone();if(recoverySupply){snapshot.healthQuarters=snapshot.MaximumHealth;snapshot.ammunition=3;snapshot.reloadRemaining=0;}
-            if(!IsPractice&&!IsTrial&&!Store.Save(snapshot,false,"Llegada a "+region,CaptureThumbnail(),out string error)){UI.Message(error);return false;}
-            TrialCheckpoint(next);Data=next;LoadScene(scene);return true;
+            if(!IsPractice&&!IsTrial&&!Store.Save(snapshot,false,"Llegada a "+region,CaptureThumbnail(),out string error))
+            {
+                if(seamlessFade){MansionTransitionFade.SetAlpha(0f);Busy=false;}
+                UI.Message(error);return false;
+            }
+            TrialCheckpoint(next);Data=next;LoadScene(scene,seamlessFade);return true;
         }
         public bool Save(bool manual, string label)
         {
@@ -183,7 +221,7 @@ namespace JuanCapi
             if (!mutation(next)) return false;
             NormalizeTrial(next);
             if (!IsPractice && !IsTrial && !Store.Save(next, false, label, CaptureThumbnail(), out string error)) { UI.Message(error); return false; }
-            bool reward=next.sword!=Data.sword||next.dash!=Data.dash||next.gun!=Data.gun||next.shield!=Data.shield||next.rescues.Count!=Data.rescues.Count;
+            bool reward=next.sword!=Data.sword||next.dash!=Data.dash||next.gun!=Data.gun||next.shield!=Data.shield||next.doubleJump!=Data.doubleJump||next.rescues.Count!=Data.rescues.Count;
             CampaignAudio.Play(next.completed&&!Data.completed?"victory":reward?"reward":label.Contains("Compra")?"purchase":"save",true);
             TrialCheckpoint(next); Data = next; NotifyChanged(); UI.Toast(label); return true;
         }
@@ -198,7 +236,7 @@ namespace JuanCapi
             recovered.activeSeconds = Math.Max(recovered.activeSeconds, Data.activeSeconds);
             recovered.deaths = Math.Max(recovered.deaths, Data.deaths);
             recovered.healthQuarters = Math.Min(12, recovered.MaximumHealth);
-            if(recovered.scene=="AmazoniaAcuatica"||recovered.scene=="MinerTown"){recovered.healthQuarters=recovered.MaximumHealth;recovered.ammunition=3;recovered.reloadRemaining=0;recovered.shieldEnergy=recovered.MaximumShield;}
+            if(recovered.scene=="AmazoniaAcuatica"||recovered.scene=="MinerTown"||recovered.scene==LaMansionSceneId||recovered.scene==MansionArenaSceneId){recovered.healthQuarters=recovered.MaximumHealth;recovered.ammunition=3;recovered.reloadRemaining=0;recovered.shieldEnergy=recovered.MaximumShield;}
             if (!Store.Save(recovered, false, "Reintento", null, out string error)) { UI.Message(error); return; }
             Data = recovered; LoadScene(Data.scene);
         }

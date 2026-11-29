@@ -27,6 +27,29 @@ namespace JuanCapi
         private Text displayTimer;
         private EventSystem events;
         private CanvasScaler scaler;
+        private float nextNavTime;
+        private Vector2 lastNavDir;
+        private Text backButtonLabel;
+        private SymbolGraphic menuNavMouse;
+        private Text menuNavLabel;
+        private readonly List<KeyValuePair<string, Text>> controlActionLabels = new List<KeyValuePair<string, Text>>();
+        private const string PadBackLabel = "Volver  [B]"; // Texto del botón de volver con mando (botón B estilo Hollow Knight)
+        private const string KeyboardBackLabel = "Volver  [Esc]"; // Texto del botón de volver con teclado
+        private const string PadMenuNavLabel = "Stick/Cruceta + A"; // Pista de navegación y selección con mando (esquema Hollow Knight)
+        private const string KeyboardMenuNavLabel = "/   Flechas + Enter"; // Pista de navegación con ratón y teclado
+        private const float MenuNavPadX = 70f; // Posición horizontal de la pista de menú con mando
+        private const float MenuNavKeyboardX = 112f; // Posición horizontal de la pista de menú con ratón
+        private const float MenuNavY = 638f; // Posición vertical de la pista de navegación en el menú principal
+        private const float MenuNavWidth = 420f; // Ancho del contenedor para las pistas de navegación
+        private const float MenuNavHeight = 34f; // Alto del contenedor para las pistas de navegación
+        private const int MenuNavFontSize = 17; // Tamaño tipográfico de la pista de navegación del menú
+        private const int QuartersPerHeart = HeartGraphic.MaxQuarters; // Cuartos de vida equivalentes a un corazón entero
+        private const int LowHealthThresholdQuarters = HeartGraphic.MaxQuarters; // Umbral de vida baja (un corazón o menos) para el pulso de alerta
+        private const float LowHealthPulseMinAlpha = 0.72f; // Opacidad mínima del pulso de alerta con poca vida
+        private const float LowHealthPulseAmplitude = 0.28f; // Amplitud de oscilación del pulso de alerta con poca vida
+        private const float LowHealthPulseFrequency = 4f; // Frecuencia del pulso de alerta con poca vida
+        private static readonly Color LowHealthHeartColor = new Color(1f, 0.2f, 0.25f, 1f); // Tinte rojo intenso del pulso de alerta en vida baja
+        private bool heartsNeedRefresh = true;
         public bool IsOpen => screen != "game";
         public string ScreenName => screen;
         private void Awake()
@@ -40,6 +63,7 @@ namespace JuanCapi
             stage.anchorMin=stage.anchorMax=new Vector2(.5f,.5f); stage.sizeDelta=new Vector2(1280,720);
             hud = Rect("HUD",stage,0,0,1280,720);
             BuildVisualHud();
+            hud.gameObject.SetActive(false);
             toastRoot=Rect("Notificación",stage,290,650,700,46); Box(toastRoot,0,0,700,46,Ink);
             toast=Label(toastRoot,"",12,0,676,46,19,TextAnchor.MiddleCenter); toastRoot.gameObject.SetActive(false);
             var e=new GameObject("Entrada UI",typeof(EventSystem),typeof(StandaloneInputModule)); e.transform.SetParent(transform,false); events=e.GetComponent<EventSystem>();
@@ -51,15 +75,15 @@ namespace JuanCapi
             var d=Game.Data;
             if(d!=null)
             {
-                hud.gameObject.SetActive(!IsOpen&&SwampLevel.Current?.Diving!=true);
-                for(int i=0;i<20;i++) { hearts[i].gameObject.SetActive(i<d.maxHearts); hearts[i].SetQuarters(Mathf.Clamp(d.healthQuarters-i*4,0,4)); }
+                bool hudVisible=!IsOpen&&SwampLevel.Current?.Diving!=true;
+                bool hudActivated=hudVisible&&!hud.gameObject.activeSelf;
+                hud.gameObject.SetActive(hudVisible);
+                RefreshHudHearts(d,hudVisible,hudActivated||heartsNeedRefresh);
                 RefreshVisualHud(d);
-                if(d.healthQuarters<=4 && !Game.Settings.reducedFlashes)
-                    foreach(var h in hearts) h.color=new Color(1,.2f,.25f,.72f+.28f*Mathf.Sin(Time.unscaledTime*4));
-                else foreach(var h in hearts) h.color=new Color(.97f,.24f,.29f);
             }
             else hud.gameObject.SetActive(false);
             if (Game.Busy) return;
+            if(d!=null&&screen=="game"&&Game.CanPlay&&GameInput.Down("Consumible"))ExecuteFruitUse();
             if(d!=null&&screen=="game"&&Input.GetKeyDown(KeyCode.T)){Emotes();return;}
             if(screen=="emotes")
             {
@@ -73,25 +97,38 @@ namespace JuanCapi
             }
             if(rebind!=null)
             {
+                var pad=UnityEngine.InputSystem.Gamepad.current;
                 if(Time.frameCount<=rebindFrame+1) return;
-                if(Input.GetKeyDown(KeyCode.Escape)) { rebind=null; Controls(); return; }
+                if(Input.GetKeyDown(KeyCode.Escape)||(pad!=null&&pad.buttonEast.wasPressedThisFrame)) { rebind=null; Controls(); return; }
                 foreach(KeyCode k in Enum.GetValues(typeof(KeyCode))) if(Input.GetKeyDown(k) && Game.Settings.Rebind(rebind,k))
                 { rebind=null; PersistSettings(); Controls(); return; }
                 return;
             }
-            if(Input.GetKeyDown(KeyCode.Escape))
+            var padCurrent=UnityEngine.InputSystem.Gamepad.current;
+            bool cancel=Input.GetKeyDown(KeyCode.Escape)||GameInput.StartDown()||(IsOpen&&padCurrent!=null&&padCurrent.buttonEast.wasPressedThisFrame);
+            if(cancel)
             {
                 var emote=Game.Player!=null?Game.Player.GetComponent<PlayerEmotes>():null;
                 if(screen=="game"&&emote!=null&&emote.Active){emote.Cancel();return;}
-                if(screen=="game") Pause(); else back?.Invoke();
+                if(screen=="game") Pause();
+                else if(back!=null) { CampaignAudio.Play("cancel",true); back.Invoke(); }
                 return;
             }
-            if(Input.GetKeyDown(KeyCode.Tab) && d!=null)
+            if((Input.GetKeyDown(KeyCode.Tab)||(padCurrent!=null&&padCurrent.selectButton.wasPressedThisFrame)) && d!=null)
             { if(screen=="game") Inventory(); else if(screen=="inventory") Play(); }
+            if(backButtonLabel!=null&&backButtonLabel.gameObject.activeInHierarchy)
+                backButtonLabel.text=GameInput.UsingGamepad?PadBackLabel:KeyboardBackLabel;
+            if(screen=="menu") RefreshMenuNavHint();
+            if(screen=="controls"&&controlActionLabels.Count>0)
+                for(int i=0;i<controlActionLabels.Count;i++)
+                    if(controlActionLabels[i].Value!=null&&controlActionLabels[i].Value.gameObject.activeInHierarchy)
+                        controlActionLabels[i].Value.text=controlActionLabels[i].Key+"   ["+GameInput.Label(controlActionLabels[i].Key)+"]";
+            if(IsOpen) UpdateMenuNavigation();
         }
         private void Begin(string name, string title, string subtitle, Action onBack=null)
         {
             screen=name; back=onBack; rebind=null;
+            backButtonLabel=null; controlActionLabels.Clear(); menuNavLabel=null; menuNavMouse=null;
             if(page!=null) { page.gameObject.SetActive(false); Destroy(page.gameObject); }
             foreach(var t in thumbnails) Destroy(t); thumbnails.Clear();
             page=Rect(name,stage,0,0,1280,720); Box(page,0,0,1280,720,Ink);
@@ -104,33 +141,73 @@ namespace JuanCapi
             }
             Label(page,title,64,40,1152,64,34,TextAnchor.MiddleLeft,Gold);
             Label(page,subtitle,66,106,1140,42,18,TextAnchor.UpperLeft,new Color(.7f,.82f,.8f));
-            if(onBack!=null) Button(page,"Volver  [Esc]",1020,644,196,44,onBack);
+            if(onBack!=null) { var b=Button(page,GameInput.UsingGamepad?PadBackLabel:KeyboardBackLabel,1020,644,196,44,onBack); backButtonLabel=b.GetComponentInChildren<Text>(); Focus(b); }
             toastRoot.SetAsLastSibling();
             hud.gameObject.SetActive(false); Time.timeScale=0;
         }
+        private const float MenuButtonStartY=316f,MenuButtonStepY=62f,MenuButtonHeight=52f; // Columna del menú principal (5 botones sin pisar la pista de navegación)
         public void MainMenu()
         {
             Game.Store.Refresh();
             Begin("menu","JUAN CAPI","GUARDIANES DEL RÍO");
             Symbol(page,SymbolGraphic.Shape.Mountain,80,206,46,Gold);Symbol(page,SymbolGraphic.Shape.Arrow,158,220,23,Cyan);
             Symbol(page,SymbolGraphic.Shape.Water,218,206,46,Gold);Symbol(page,SymbolGraphic.Shape.Arrow,296,220,23,Cyan);Symbol(page,SymbolGraphic.Shape.Factory,356,206,46,Gold);
-            var first=Button(page,"Continuar partida",68,316,380,56,()=>History(MainMenu),Game.Store.HasRecords||Game.Store.IsBlocked);
-            Button(page,"Nueva partida",68,385,380,56,()=>Confirm("¿Comenzar una nueva aventura?",Game.Store.HasRecords?
+            var first=Button(page,"Continuar partida",68,MenuButtonStartY,380,MenuButtonHeight,()=>History(MainMenu),Game.Store.HasRecords||Game.Store.IsBlocked);
+            Button(page,"Nueva partida",68,MenuButtonStartY+MenuButtonStepY,380,MenuButtonHeight,()=>Confirm("¿Comenzar una nueva aventura?",Game.Store.HasRecords?
                 "Se reemplazará la campaña actual: guardado manual y todos los autoguardados. Esta acción no se puede deshacer desde el juego.":
                 "Juan comienza en la sierra con tres corazones. La espada espera en el dron caído.",()=>Game.NewCampaign(true),MainMenu),!Game.Store.IsBlocked);
-            Button(page,"Ajustes",68,454,380,56,()=>Settings(MainMenu));
-            Button(page,"Salir",68,523,380,56,Quit);
+            Button(page,"Ajustes",68,MenuButtonStartY+MenuButtonStepY*2,380,MenuButtonHeight,()=>Settings(MainMenu));
+            Button(page,"Borrar partidas",68,MenuButtonStartY+MenuButtonStepY*3,380,MenuButtonHeight,()=>Confirm("¿Borrar las partidas guardadas?",
+                "Se borrarán el guardado manual y todos los autoguardados. Tus ajustes y récords de Contrarreloj se conservan. Esta acción no se puede deshacer.",
+                ()=>{ if(!Game.Store.DeleteAll(out string error)) Toast(error); MainMenu(); },MainMenu,"Borrar"),Game.Store.HasRecords||Game.Store.IsBlocked);
+            Button(page,"Salir",68,MenuButtonStartY+MenuButtonStepY*4,380,MenuButtonHeight,Quit);
             Button(page,"Contrarreloj",790,570,340,56,TrialMenu,Game.TrialUnlocked(1));
-            Symbol(page,SymbolGraphic.Shape.Mouse,70,642,26,Cyan);Label(page,"/   Flechas + Enter",112,638,370,34,17,TextAnchor.MiddleLeft);
+            Button(page,"Trucos",790,636,340,48,()=>{developerBack=MainMenu;DeveloperPage();});
+            menuNavMouse=Symbol(page,SymbolGraphic.Shape.Mouse,70,642,26,Cyan);
+            menuNavLabel=Label(page,GameInput.UsingGamepad?PadMenuNavLabel:KeyboardMenuNavLabel,GameInput.UsingGamepad?MenuNavPadX:MenuNavKeyboardX,MenuNavY,MenuNavWidth,MenuNavHeight,MenuNavFontSize,TextAnchor.MiddleLeft);
+            RefreshMenuNavHint();
             Focus(first.interactable?first:page.GetComponentsInChildren<Button>().FirstOrDefault(b=>b.interactable));
         }
+        private void RefreshMenuNavHint()
+        {
+            if(menuNavLabel==null||!menuNavLabel.gameObject.activeInHierarchy) return;
+            bool pad=GameInput.UsingGamepad;
+            if(menuNavMouse!=null) menuNavMouse.gameObject.SetActive(!pad);
+            menuNavLabel.text=pad?PadMenuNavLabel:KeyboardMenuNavLabel;
+            menuNavLabel.rectTransform.anchoredPosition=new Vector2(pad?MenuNavPadX:MenuNavKeyboardX,-MenuNavY);
+        }
         public void EnsureInput()
-        { foreach(var e in FindObjectsByType<EventSystem>(FindObjectsSortMode.None)) if(e!=events) e.enabled=false; }
+        {
+            if(events!=null) events.enabled=true;
+            foreach(var e in FindObjectsByType<EventSystem>(FindObjectsSortMode.None)) if(e!=events) e.enabled=false;
+        }
         public void Play()
         {
             if(Game.Cinematic){ResumeCinematic();return;}
             screen="game"; back=null; if(page!=null) { page.gameObject.SetActive(false); Destroy(page.gameObject); page=null; }
+            heartsNeedRefresh=true;
             Time.timeScale=1; Game.ResumeInput(); prompt.text="";PromptIcon(null);
+        }
+        private void RefreshHudHearts(CampaignData d,bool hudVisible,bool forceRefresh)
+        {
+            if(hearts==null||hearts.Length!=MaxHeartSlots) BuildHudHearts();
+            int visibleCount=Mathf.Clamp(d.maxHearts,0,MaxHeartSlots);
+            Color heartTint=d.healthQuarters<=LowHealthThresholdQuarters&&!Game.Settings.reducedFlashes
+                ?new Color(LowHealthHeartColor.r,LowHealthHeartColor.g,LowHealthHeartColor.b,LowHealthPulseMinAlpha+LowHealthPulseAmplitude*Mathf.Sin(Time.unscaledTime*LowHealthPulseFrequency))
+                :HeartFullColor;
+            for(int i=0;i<MaxHeartSlots;i++)
+            {
+                if(hearts[i]==null) hearts[i]=CreateHudHeart(i);
+                var h=hearts[i];
+                if(h==null) continue;
+                bool active=i<visibleCount;
+                bool becameActive=active&&!h.gameObject.activeSelf;
+                if(h.gameObject.activeSelf!=active) h.gameObject.SetActive(active);
+                h.SetQuarters(Mathf.Clamp(d.healthQuarters-i*QuartersPerHeart,0,QuartersPerHeart));
+                h.color=heartTint;
+                if(active&&hudVisible&&(forceRefresh||becameActive)) h.ForceRefresh();
+            }
+            if(hudVisible) heartsNeedRefresh=false;
         }
         public void Pause()
         {
@@ -139,6 +216,7 @@ namespace JuanCapi
             Button(page,"Inventario",395,260,490,58,Inventory);
             Button(page,"Sistema",395,335,490,58,SystemMenu);
             Button(page,"Ajustes",395,410,490,58,()=>Settings(Pause));
+            Button(page,"Trucos",395,485,490,58,()=>{developerBack=Pause;DeveloperPage();});
         }
         public void SystemMenu()
         {
@@ -148,7 +226,7 @@ namespace JuanCapi
             Button(page,"Cargar partida",365,254,550,60,()=>History(SystemMenu),Game.Store.HasRecords);
             Button(page,"Volver al menú principal",365,330,550,60,()=>Confirm("¿Volver al menú?","Se perderán los avances posteriores al último guardado. Puedes cancelar y guardar antes de salir.",Game.ToMenu,SystemMenu));
             Button(page,"Salir del juego",365,406,550,60,()=>Confirm("¿Salir del juego?","Los avances sin guardar se perderán. Guarda desde Sistema antes de cerrar.",Quit,SystemMenu));
-            if(Game.IsPractice) Label(page,"Sesión de prueba del editor: la campaña está protegida.",200,510,880,44,20,TextAnchor.MiddleCenter);
+            if(Game.IsPractice) Label(page,"Sesión de prueba: la campaña está protegida.",200,510,880,44,20,TextAnchor.MiddleCenter);
         }
         private void SaveConfirmation()
         {
@@ -192,7 +270,7 @@ namespace JuanCapi
                 for(int h=0;h<Math.Min(r.data.maxHearts,20);h++)
                 {
                     var heart=Rect("Vida",b.transform,750+h*17,36,15,15).gameObject.AddComponent<HeartGraphic>();
-                    heart.color=new Color(.97f,.24f,.29f); heart.quarters=Mathf.Clamp(r.data.healthQuarters-h*4,0,4); heart.raycastTarget=false;
+                    heart.color=new Color(.97f,.24f,.29f); heart.raycastTarget=false; heart.quarters=Mathf.Clamp(r.data.healthQuarters-h*4,0,4); heart.raycastTarget=false;
                 }
             }
             if(records.Count==0) Label(page,"Aún no hay una partida guardada.",120,220,1000,70,24,TextAnchor.MiddleCenter);
@@ -201,19 +279,65 @@ namespace JuanCapi
         public void Inventory() { VisualInventory(); }
         private void Item(string name,string description,float y,bool enabled,Action action,string actionName)
         { Label(page,name,100,y,620,38,25,TextAnchor.MiddleLeft,Gold); Label(page,description,100,y+45,610,65,19); Button(page,actionName,740,y+15,370,52,action??(()=>{}),enabled); }
+        private const float BankColLeftX = 66f; // Posición X de la columna izquierda del banco
+        private const float BankColRightX = 654f; // Posición X de la columna derecha del banco
+        private const float BankStartY = 152f; // Posición Y inicial de las tarjetas del banco
+        private const float BankRowStepY = 116f; // Separación vertical entre filas de tarjetas del banco
+        private const float BankCardWidth = 560f; // Ancho de cada tarjeta del banco en dos columnas
+        private const float BankCardHeight = 104f; // Alto de cada tarjeta del banco para caber sin invadir Volver
+        private const float BankTextOffsetX = 16f; // Margen interior izquierdo de textos en tarjeta del banco
+        private const float BankTextWidth = 370f; // Ancho disponible para textos antes del botón Comprar
+        private const float BankBuyButtonOffsetX = 394f; // Posición X relativa del botón Comprar en la tarjeta
+        private const float BankBuyButtonOffsetY = 26f; // Posición Y relativa del botón Comprar en la tarjeta
+        private const float BankBuyButtonWidth = 150f; // Ancho del botón Comprar en cada tarjeta del banco
+        private const float BankBuyButtonHeight = 50f; // Alto del botón Comprar en cada tarjeta del banco
+        private const int BankLeftColumnCount = 4; // Cantidad de filas en la columna izquierda (5 mejoras + 2 provisiones = 4 + 3)
+
         public void Bank(string shelter)
         {
             if(Game.IsTrial){Toast("Equipo fijo: el banco no se utiliza en contrarreloj.");return;}
             var d=Game.Data; Begin("bank","BANCO DEL REFUGIO",$"Oro {d.gold} · Chatarra {d.scrap} · Cada compra se autoguarda.",Play);
-            string[] ids={"reload","shield","fruit","cell"}; string[] names={"Recarga rápida · 80 oro + 15 chatarra","Escudo reforzado · 80 oro + 15 chatarra","Fruta · 15 oro","Celda · 20 oro"};
+            string[] ids={"reload","shield","magazine","swift","reach","fruit","cell"};
+            Button firstBuyable=null;
             for(int i=0;i<ids.Length;i++)
             {
-                string id=ids[i]; float y=165+i*108; string problem=d.PurchaseProblem(id,shelter);
-                Label(page,names[i],90,y,730,40,23,TextAnchor.MiddleLeft,Gold);
-                Label(page,problem??(id=="reload"?"Recarga en 4,5 segundos.":id=="shield"?"Energía máxima de 125.":"Se añade a tus provisiones."),90,y+42,730,44,18);
-                var button=Button(page,"Comprar",875,y+10,300,54,()=>{if(Game.Transaction(s=>s.Purchase(id,shelter),"Compra confirmada"))Bank(shelter);},problem==null);
-                if(i==0)Focus(button);
+                string id=ids[i];
+                bool leftCol=i<BankLeftColumnCount;
+                float x=leftCol?BankColLeftX:BankColRightX;
+                float y=BankStartY+(leftCol?i:i-BankLeftColumnCount)*BankRowStepY;
+                string problem=d.PurchaseProblem(id,shelter);
+                Box(page,x,y,BankCardWidth,BankCardHeight,Panel);
+                Label(page,BankTitle(d,id),x+BankTextOffsetX,y+8f,BankTextWidth,28f,19,TextAnchor.MiddleLeft,Gold);
+                Label(page,BankPriceText(d,id),x+BankTextOffsetX,y+36f,BankTextWidth,22f,15,TextAnchor.MiddleLeft,Cyan);
+                Label(page,problem??BankNextEffect(d,id),x+BankTextOffsetX,y+58f,BankTextWidth,40f,15,TextAnchor.UpperLeft);
+                var button=Button(page,"Comprar",x+BankBuyButtonOffsetX,y+BankBuyButtonOffsetY,BankBuyButtonWidth,BankBuyButtonHeight,()=>{if(Game.Transaction(s=>s.Purchase(id,shelter),"Compra confirmada"))Bank(shelter);},problem==null);
+                if(firstBuyable==null&&button.interactable) firstBuyable=button;
             }
+            Focus(firstBuyable);
+        }
+        private static string BankTitle(CampaignData d,string id)
+        {
+            if(id=="fruit") return $"Fruta medicinal ({d.fruit}/3)";
+            if(id=="cell") return $"Celda de reserva ({d.cells}/3)";
+            string name=id=="reload"?"Recarga rápida":id=="shield"?"Escudo reforzado":id=="magazine"?"Cargador":id=="swift"?"Filo veloz":"Hoja larga";
+            return $"{name} · Nivel {d.UpgradeLevel(id)}/{CampaignData.MaxUpgradeLevel}";
+        }
+        private static string BankPriceText(CampaignData d,string id)
+        {
+            if(CampaignData.IsUpgradeId(id)&&d.UpgradeLevel(id)>=CampaignData.MaxUpgradeLevel) return "Nivel máximo";
+            d.NextPurchaseCost(id,out int goldCost,out int scrapCost);
+            return scrapCost>0?$"Siguiente: {goldCost} oro + {scrapCost} chatarra":$"{goldCost} oro";
+        }
+        private static string BankNextEffect(CampaignData d,string id)
+        {
+            if(id=="fruit") return "Recupera 3 corazones al usarla.";
+            if(id=="cell") return "Restaura 50 de energía al escudo.";
+            int next=Mathf.Min(CampaignData.MaxUpgradeLevel,d.UpgradeLevel(id)+1);
+            if(id=="reload") return $"Recarga completa en {CampaignData.ReloadSecondsByLevel[next]:0.0} s.";
+            if(id=="shield") return $"Energía máxima de {CampaignData.BaseShield+next*CampaignData.ShieldPerLevel}.";
+            if(id=="magazine") return $"Cargador de {CampaignData.BaseAmmo+next} balas.";
+            if(id=="swift") return $"Espada +{Mathf.RoundToInt(next*CampaignData.SwiftBonusPerLevel*100f)} % velocidad de ataque.";
+            return $"Espada +{Mathf.RoundToInt(next*CampaignData.ReachBonusPerLevel*100f)} % alcance y tajo.";
         }
         public void Settings(Action onBack)
         {
@@ -233,13 +357,16 @@ namespace JuanCapi
         private void Controls()
         {
             Begin("controls","CONTROLES","Selecciona una acción y pulsa una tecla o botón del mouse. Las teclas duplicadas se intercambian.",()=>Settings(returnSettings));
+            controlActionLabels.Clear();
             for(int i=0;i<Game.Settings.bindings.Count;i++)
             {
                 var binding=Game.Settings.bindings[i]; int col=i/6,row=i%6;
                 var b=Button(page,binding.action+"   ["+GameInput.Label(binding.action)+"]",66+col*590,165+row*65,560,52,()=>{
-                    Begin("rebind","REASIGNAR: "+binding.action,"Pulsa la nueva tecla. Esc cancela. Tab, Enter y Esc se reservan para los menús.",Controls);
+                    Begin("rebind","REASIGNAR: "+binding.action,GameInput.UsingGamepad?"Pulsa la nueva tecla. B cancela. Tab, Enter y Esc se reservan para los menús.":"Pulsa la nueva tecla. Esc cancela. Tab, Enter y Esc se reservan para los menús.",Controls);
                     rebind=binding.action;rebindFrame=Time.frameCount;
-                });if(i==0)Focus(b);
+                });
+                controlActionLabels.Add(new KeyValuePair<string,Text>(binding.action,b.GetComponentInChildren<Text>()));
+                if(i==0)Focus(b);
             }
             Button(page,"Restaurar controles",66,580,560,48,()=>Confirm("¿Restaurar los controles?","Se recuperarán las teclas iniciales.",()=>{Game.Settings.bindings=GameSettings.Defaults();PersistSettings();Controls();},Controls,"Restaurar"));
         }
@@ -281,7 +408,7 @@ namespace JuanCapi
         }
         public void Death()
         {
-            Begin("death","LA AVENTURA CONTINÚA",Game.IsTrial?"+15 segundos. Reintentar conserva el reloj y recupera el último checkpoint del reto.":"Has perdido todos los corazones. Puedes cargar un guardado para volver a intentarlo.");
+            Begin("death","LA AVENTURA CONTINÚA",Game.IsTrial?"+15 segundos. Reintentar conserva el reloj y recupera el último checkpoint del reto.":"Has perdido todos los corazones. Puedes cargar un guardado para volver a intentarlo.",Game.ToMenu);
             Focus(Button(page,Game.IsTrial?"Reintentar checkpoint":"Reintentar último guardado",300,250,680,64,Game.Retry));
             Button(page,"Elegir otro guardado",300,340,680,64,()=>History(Death),!Game.IsPractice&&!Game.IsTrial&&Game.Store.HasRecords);
             Button(page,"Volver al menú",300,430,680,64,Game.ToMenu);
@@ -321,6 +448,7 @@ namespace JuanCapi
         {
             var rt=Rect(text.Length>0?text:"Registro",parent,x,y,w,h);var image=rt.gameObject.AddComponent<Image>();image.color=Panel;AdventureFrame.Add(rt);
             var b=rt.gameObject.AddComponent<Button>();b.targetGraphic=image;b.interactable=enabled;
+            var nav=b.navigation;nav.mode=Navigation.Mode.Automatic;b.navigation=nav;
             var colors=b.colors;colors.normalColor=Color.white;colors.highlightedColor=new Color(.55f,.95f,.87f);colors.selectedColor=new Color(.6f,.95f,.85f);colors.pressedColor=Gold;colors.disabledColor=new Color(.4f,.5f,.5f,.5f);b.colors=colors;
             Label(rt,text,16,0,w-32,h,20,TextAnchor.MiddleCenter,enabled?Color.white:new Color(.48f,.6f,.6f));
             var accent=Box(rt,0,0,4,h,Gold);accent.gameObject.SetActive(false);rt.gameObject.AddComponent<SelectionAccent>().indicator=accent.gameObject;
@@ -339,8 +467,196 @@ namespace JuanCapi
             var nav=slider.navigation;nav.mode=Navigation.Mode.Automatic;slider.navigation=nav;slider.value=value;
             slider.onValueChanged.AddListener(v=>{action(v);label.text=title+"   "+Mathf.RoundToInt(v*100)+" %";});
         }
-        private void Focus(Selectable selectable) { if(selectable!=null&&selectable.interactable)events.SetSelectedGameObject(selectable.gameObject); }
+        private Selectable FirstSelectable()
+        {
+            if(page==null) return null;
+            var all=page.GetComponentsInChildren<Selectable>().Where(s=>s.interactable&&s.gameObject.activeInHierarchy).ToList();
+            // Prioriza la primera opcion interactuable que no sea Volver, salvo que sea la unica
+            return all.FirstOrDefault(s=>!s.name.StartsWith("Volver"))??all.FirstOrDefault();
+        }
+        private void Focus(Selectable selectable)
+        {
+            if(selectable==null||!selectable.interactable||!selectable.gameObject.activeInHierarchy) selectable=FirstSelectable();
+            if(selectable!=null&&events!=null) events.SetSelectedGameObject(selectable.gameObject);
+        }
+        // Navegacion de menus con mando: stick/cruceta, recuperacion de foco y boton A (aceptar)
+        private void UpdateMenuNavigation()
+        {
+            var pad=UnityEngine.InputSystem.Gamepad.current;
+            if(pad==null) return;
+            var stick=pad.leftStick.ReadValue(); var dpad=pad.dpad;
+            const float dead=.35f;
+            int x=stick.x>dead||dpad.right.isPressed?1:(stick.x<-dead||dpad.left.isPressed?-1:0);
+            int y=stick.y>dead||dpad.up.isPressed?1:(stick.y<-dead||dpad.down.isPressed?-1:0);
+            bool moving=x!=0||y!=0;
+            var cur=events!=null?events.currentSelectedGameObject:null;
+            bool lost=cur==null||!cur.activeInHierarchy;
+            // Si la seleccion se pierde (clic en vacio o elemento destruido), se recupera con movimiento del mando o boton A
+            if(lost)
+            {
+                if(moving||pad.buttonSouth.wasPressedThisFrame) { Focus(FirstSelectable()); nextNavTime=Time.unscaledTime+.3f; lastNavDir=new Vector2(x,y); }
+                return;
+            }
+            // Aceptar con buttonSouth (A)
+            if(pad.buttonSouth.wasPressedThisFrame)
+            {
+                var btn=cur.GetComponent<Button>();
+                if(btn!=null&&btn.interactable) btn.onClick.Invoke();
+                else ExecuteEvents.Execute(cur,new BaseEventData(events),ExecuteEvents.submitHandler);
+                return;
+            }
+            if(moving)
+            {
+                bool isNew=(x!=(int)lastNavDir.x||y!=(int)lastNavDir.y);
+                if(isNew||Time.unscaledTime>=nextNavTime)
+                {
+                    nextNavTime=Time.unscaledTime+(isNew?.3f:.14f);
+                    lastNavDir=new Vector2(x,y);
+                    var sel=cur.GetComponent<Selectable>();
+                    if(sel!=null)
+                    {
+                        if(sel is Slider slider&&x!=0&&Mathf.Abs(x)>=Mathf.Abs(y))
+                        {
+                            if(slider.interactable) slider.value=Mathf.Clamp(slider.value+x*.05f,slider.minValue,slider.maxValue);
+                            return;
+                        }
+                        Selectable next=null;
+                        if(Mathf.Abs(y)>=Mathf.Abs(x)&&y!=0)
+                        {
+                            if(y>0) next=sel.FindSelectableOnUp();
+                            else if(y<0) next=sel.FindSelectableOnDown();
+                        }
+                        else if(x!=0)
+                        {
+                            if(x<0) next=sel.FindSelectableOnLeft();
+                            else if(x>0) next=sel.FindSelectableOnRight();
+                        }
+                        if(next==null)
+                        {
+                            if(x>0) next=sel.FindSelectableOnRight();
+                            else if(x<0) next=sel.FindSelectableOnLeft();
+                            else if(y>0) next=sel.FindSelectableOnUp();
+                            else if(y<0) next=sel.FindSelectableOnDown();
+                        }
+                        if(next==null) next=FindFallbackSelectable(sel,x,y);
+                        if(next!=null&&next.interactable&&next.gameObject.activeInHierarchy) Focus(next);
+                    }
+                }
+            }
+            else lastNavDir=Vector2.zero;
+        }
+        // Fallback espacial si la navegacion automatica de uGUI no encuentra candidato en columnas o distribuciones irregulares
+        private Selectable FindFallbackSelectable(Selectable from,int dirX,int dirY)
+        {
+            if(page==null||from==null) return null;
+            var all=page.GetComponentsInChildren<Selectable>();
+            Vector3 fromPos=from.transform.position;
+            Selectable best=null;
+            float bestScore=float.MaxValue;
+            for(int i=0;i<all.Length;i++)
+            {
+                var cand=all[i];
+                if(cand==from||!cand.interactable||!cand.gameObject.activeInHierarchy) continue;
+                Vector3 diff=cand.transform.position-fromPos;
+                if(dirY>0&&diff.y<=0.05f) continue;
+                if(dirY<0&&diff.y>=-0.05f) continue;
+                if(dirX>0&&diff.x<=0.05f) continue;
+                if(dirX<0&&diff.x>=-0.05f) continue;
+                float score;
+                if(dirY!=0&&dirX==0) score=Mathf.Abs(diff.y)+Mathf.Abs(diff.x)*1.5f;
+                else if(dirX!=0&&dirY==0) score=Mathf.Abs(diff.x)+Mathf.Abs(diff.y)*1.5f;
+                else score=Mathf.Abs(diff.x)+Mathf.Abs(diff.y);
+                if(score<bestScore){bestScore=score;best=cand;}
+            }
+            return best;
+        }
         private static string LocalDate(string utc)=>DateTime.TryParse(utc,out DateTime date)?date.ToLocalTime().ToString("dd/MM/yyyy HH:mm"):"Fecha desconocida";
         public static string FormatTime(double seconds)=>TimeSpan.FromSeconds(Math.Min(seconds,TimeSpan.MaxValue.TotalSeconds-1)).ToString(@"hh\:mm\:ss");
+        private const string TransitionMansionSceneId="LaMansion"; // Escena de destino tras superar MinerTown
+        private const string TransitionMansionCheckpointId="CP_X01"; // Checkpoint inicial en La Mansión
+        private const string TransitionMansionRegionName="La Mansión"; // Nombre visible de la región de La Mansión
+        private const float TransitionMansionSpawnX=2f; // Coordenada X de aparición en CP_X01
+        private const float TransitionSafeGroundY=0.08f; // Coordenada Y de apoyo en suelo seguro
+        private const string MineResultsTitle="MINERTOWN SUPERADO"; // Título de la pantalla de resultados del nivel de la mina
+        private const string MineResultsSubtitle="El paso superior conduce hacia La Mansión."; // Subtítulo narrativo adaptado al destino
+        private const string MineResultsExplorePrompt="Tu progreso está guardado. Puedes volver a explorar MinerTown."; // Pista de guardado y exploración
+        private const string MineResultsTravelLabel="Ir a La Mansión"; // Texto del botón de viaje hacia el siguiente mapa
+        private const string MineResultsExploreLabel="Explorar"; // Texto del botón para permanecer explorando el nivel actual
+        private const string MineResultsMenuLabel="Menú principal"; // Texto del botón para regresar al menú inicial
+        private const float ResultsButtonWidth=300f; // Ancho estándar de botones de fin de nivel
+        private const float ResultsButtonHeight=62f; // Alto estándar de botones de fin de nivel
+        private const float ResultsButtonY=575f; // Posición Y estándar de los tres botones de fin de nivel
+        private const float ResultsNextButtonX=170f; // Posición X del botón para avanzar al siguiente mapa
+        private const float ResultsExploreButtonX=490f; // Posición X del botón para continuar explorando
+        private const float ResultsMenuButtonX=810f; // Posición X del botón para volver al menú principal
+        private const float ResultsClockX=375f; // Posición X del icono de reloj de resultados
+        private const float ResultsClockY=333f; // Posición Y del reloj de resultados
+        private const float ResultsClockSize=46f; // Tamaño del icono de reloj en resultados
+        private const float ResultsClockLabelX=443f; // Posición X del texto de tiempo registrado
+        private const float ResultsClockLabelY=332f; // Posición Y del texto de tiempo registrado
+        private const float ResultsClockLabelWidth=460f; // Ancho del texto de tiempo registrado
+        private const float ResultsClockLabelHeight=60f; // Alto del texto de tiempo registrado
+        private const int ResultsClockFontSize=40; // Tamaño de fuente del tiempo de nivel
+        private const float ResultsCrateX=370f; // Posición X del icono de cofres/secretos
+        private const float ResultsCrateY=420f; // Posición Y del icono de cofres/secretos
+        private const float ResultsRecordX=650f; // Posición X del icono de registros
+        private const float ResultsRecordY=420f; // Posición Y del icono de registros
+        private const float ResultsItemSize=50f; // Tamaño de los iconos de cofres y registros
+        private const float ResultsItemLabelWidth=160f; // Ancho de etiquetas numéricas de objetos
+        private const float ResultsItemLabelHeight=36f; // Alto de etiquetas numéricas de objetos
+        private const int ResultsItemFontSize=23; // Tamaño de fuente para el conteo de objetos
+        private const float ResultsPromptX=200f; // Posición X del aviso de guardado
+        private const float ResultsPromptY=500f; // Posición Y del aviso de guardado
+        private const float ResultsPromptWidth=880f; // Ancho del aviso de guardado
+        private const float ResultsPromptHeight=48f; // Alto del aviso de guardado
+        private const int ResultsPromptFontSize=20; // Tamaño de fuente del aviso de guardado
+        private const float ResultsMapFirstX=246f; // Posición X del icono de MinerTown en el mapa de progreso
+        private const float ResultsMapFirstY=190f; // Posición Y del icono de MinerTown en el mapa
+        private const float ResultsMapCheckX=350f; // Posición X del check de nivel completado
+        private const float ResultsMapCheckY=216f; // Posición Y del check de nivel completado
+        private const float ResultsMapArrowX=470f; // Posición X de la flecha hacia el siguiente mapa
+        private const float ResultsMapArrowY=215f; // Posición Y de la flecha hacia el siguiente mapa
+        private const float ResultsMapSecondX=580f; // Posición X del icono de La Mansión en el mapa
+        private const float ResultsMapSecondY=190f; // Posición Y del icono de La Mansión en el mapa
+        private const float ResultsMapRegionSize=88f; // Tamaño de los iconos de región en el diagrama
+        private const float ResultsMapCheckSize=46f; // Tamaño del icono de marca de verificación
+        private const float ResultsMapArrowSize=40f; // Tamaño de la flecha de ruta
+        private const float ResultsRewardX=850f; // Posición X del icono de recompensa del nivel
+        private const float ResultsRewardY=172f; // Posición Y del icono de recompensa del nivel
+        private const float ResultsRewardSize=120f; // Tamaño del icono de recompensa del nivel
+        private const float ResultsFirstButtonX=ResultsNextButtonX,ResultsSecondButtonX=ResultsExploreButtonX,ResultsThirdButtonX=ResultsMenuButtonX; // Orden de los tres botones de fin de nivel
+        private const float ResultsCrateLabelX=ResultsCrateX+ResultsItemSize+10,ResultsCrateLabelY=ResultsCrateY+7; // Conteo de secretos junto a su icono
+        private const float ResultsRecordLabelX=ResultsRecordX+ResultsItemSize+10,ResultsRecordLabelY=ResultsRecordY+7; // Conteo de registros junto a su icono
+        private const string ResultsRewardIconKey="dash"; // Icono de recompensa representativa del nivel (doble salto)
+        public bool ExecuteFruitUse()
+        {
+            if(Game?.Data==null||!Game.CanPlay)return false;
+            var d=Game.Data;
+            if(d.fruit<=0){CampaignAudio.Play("cancel",true);Toast("Sin fruta medicinal");return false;}
+            if(d.healthQuarters>=d.MaximumHealth){CampaignAudio.Play("cancel",true);Toast("Salud al máximo");return false;}
+            if(d.Use("fruit")){CampaignAudio.Play("confirm",true);Toast("Fruta medicinal: salud restaurada");Game.NotifyChanged();return true;}
+            return false;
+        }
+        public void MineResults()
+        {
+            if(Game.IsTrial){Game.CompleteTrial();return;}
+            var d=Game.Data;
+            Begin("chapter",MineResultsTitle,MineResultsSubtitle,Play);
+            Symbol(page,SymbolGraphic.Shape.Factory,ResultsMapFirstX,ResultsMapFirstY,ResultsMapRegionSize,Gold);
+            Symbol(page,SymbolGraphic.Shape.Check,ResultsMapCheckX,ResultsMapCheckY,ResultsMapCheckSize,Cyan);
+            Symbol(page,SymbolGraphic.Shape.Arrow,ResultsMapArrowX,ResultsMapArrowY,ResultsMapArrowSize,Gold);
+            Symbol(page,SymbolGraphic.Shape.Factory,ResultsMapSecondX,ResultsMapSecondY,ResultsMapRegionSize,Cyan);
+            Icon(page,ResultsRewardIconKey,ResultsRewardX,ResultsRewardY,ResultsRewardSize,ResultsRewardSize);
+            Symbol(page,SymbolGraphic.Shape.Clock,ResultsClockX,ResultsClockY,ResultsClockSize,Cyan);
+            Label(page,FormatTime(d.mineSeconds),ResultsClockLabelX,ResultsClockLabelY,ResultsClockLabelWidth,ResultsClockLabelHeight,ResultsClockFontSize,TextAnchor.MiddleLeft,Gold);
+            Icon(page,"crate",ResultsCrateX,ResultsCrateY,ResultsItemSize,ResultsItemSize);
+            Label(page,d.collected.FindAll(id=>id.StartsWith("SEC_M")&&id.EndsWith("_GOLD")).Count+" / 3",ResultsCrateLabelX,ResultsCrateLabelY,ResultsItemLabelWidth,ResultsItemLabelHeight,ResultsItemFontSize);
+            Icon(page,"record",ResultsRecordX,ResultsRecordY,ResultsItemSize,ResultsItemSize);
+            Label(page,d.records.FindAll(id=>id=="REC_M01"||id=="REC_M02").Count+" / 2",ResultsRecordLabelX,ResultsRecordLabelY,ResultsItemLabelWidth,ResultsItemLabelHeight,ResultsItemFontSize);
+            Label(page,MineResultsExplorePrompt,ResultsPromptX,ResultsPromptY,ResultsPromptWidth,ResultsPromptHeight,ResultsPromptFontSize,TextAnchor.MiddleCenter);
+            Focus(Button(page,MineResultsTravelLabel,ResultsFirstButtonX,ResultsButtonY,ResultsButtonWidth,ResultsButtonHeight,()=>Game.Travel(TransitionMansionSceneId,TransitionMansionCheckpointId,TransitionMansionRegionName,new Vector3(TransitionMansionSpawnX,TransitionSafeGroundY,0),true)));
+            Button(page,MineResultsExploreLabel,ResultsSecondButtonX,ResultsButtonY,ResultsButtonWidth,ResultsButtonHeight,Play);
+            Button(page,MineResultsMenuLabel,ResultsThirdButtonX,ResultsButtonY,ResultsButtonWidth,ResultsButtonHeight,Game.ToMenu);
+        }
     }
 }

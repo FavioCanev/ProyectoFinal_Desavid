@@ -49,6 +49,22 @@ namespace JuanCapi
                 }
             }
         }
+        // Borra la campaña (guardado manual y autoguardados) con su copia de seguridad; ajustes y récords viven en otros archivos.
+        public bool DeleteAll(out string error)
+        {
+            lock (gate)
+            {
+                try
+                {
+                    foreach (var path in new[] { FilePath, FilePath + ".bak", FilePath + ".tmp" })
+                        if (File.Exists(path)) File.Delete(path);
+                    error = null;
+                }
+                catch (Exception e) { error = "No se pudieron borrar las partidas: " + e.Message; }
+            }
+            Refresh();
+            return error == null;
+        }
         public bool Recover(out string error)
         {
             lock (gate)

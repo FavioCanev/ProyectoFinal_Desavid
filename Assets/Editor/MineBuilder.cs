@@ -7,6 +7,15 @@ namespace JuanCapi.Editor
 {
     public static class MineBuilder
     {
+        private const float EastGroundEndX=176f; // Fin de la cantera tras la puerta hacia La Mansión
+        private const float EastLimitX=176.5f; // Límite físico este de MinerTown
+        private const float FinalValveX=163f; // Posición X de la válvula que cierra la descarga tras vencer al Director
+        private const float MansionGateX=167f; // Compuerta cerrada hasta activar la válvula principal
+        private const float MansionGateHeight=4.5f; // Altura de la compuerta hacia La Mansión
+        private const float MansionDoorX=172f; // Puerta de salida hacia la escena LaMansion
+        private const float MansionDoorY=1.2f; // Altura central del prop interactuable de la puerta
+        private const float DoorFrameHalfSpan=1.15f; // Semiancho entre los pilares del marco de salida
+        private const float DoorFrameHeight=3.4f; // Altura de los pilares de la puerta hacia La Mansión
         private static CampaignArt art;private static Transform root;private static readonly List<MineProp> props=new List<MineProp>();
         [MenuItem("Juan Capi/Nivel 3/Construir MinerTown")]
         public static void Build()
@@ -16,10 +25,10 @@ namespace JuanCapi.Editor
             var cam=new GameObject("Main Camera",typeof(Camera),typeof(AudioListener),typeof(MineCamera));cam.tag="MainCamera";cam.transform.position=new Vector3(10,3.1f,-10);
             var camera=cam.GetComponent<Camera>();camera.orthographic=true;camera.orthographicSize=5.6f;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.63f,.54f,.43f);level.view=cam.GetComponent<MineCamera>();
             Picture("Cantera a cielo abierto",art.mine,new Vector3(27,3.6f,5),new Vector2(66,22),-100).gameObject.AddComponent<ParallaxArt>().factor=.82f;
-            Ground(-3,25,0);Ground(31.4f,46,0);Ground(46,72,-7);Ground(72,165,0);
+            Ground(-3,25,0);Ground(31.4f,46,0);Ground(46,72,-7);Ground(72,EastGroundEndX,0);
             Platform(42,45,1.2f);Platform(100,105,.8f);Platform(105,110,1.6f);Platform(110,116,2.4f);Platform(116,121,1.6f);Platform(121,125,2.4f);
             Platform(133.5f,136,.65f);Platform(149,151.5f,.65f);
-            Wall("Límite oeste",-3.5f,0,30);Wall("Límite este",165.5f,0,30);
+            Wall("Límite oeste",-3.5f,0,30);Wall("Límite este",EastLimitX,0,30);
             Prop("Banco del acceso",MinePropKind.Bench,"MARA_SERVICE","bench",5,.6f,1.8f,1.1f);
             Prop("Provisiones de servicio",MinePropKind.Supply,"M01_SUPPLY","crate",7.7f,.55f,1.2f,1.1f);
             var receiver=Prop("Receptor del acceso",MinePropKind.Receiver,"M01_REFLECT","cell",14,1.1f,1.1f,1.3f,true);Emitter(receiver,"M01_REFLECT");
@@ -62,12 +71,14 @@ namespace JuanCapi.Editor
             var boss=bossGO.AddComponent<DirectorBoss>();level.boss=boss;boss.actor=Actor("Director",art.director,art.directorPortrait,Vector3.zero,1,bossGO.transform);
             var bossHit=bossGO.AddComponent<BoxCollider2D>();bossHit.isTrigger=true;bossHit.offset=new Vector2(0,1.7f);bossHit.size=new Vector2(2.7f,3.5f);
             boss.entrance=Wall("Arena · entrada",129,0,5.5f);boss.exit=Wall("Arena · salida",155,0,5.5f);boss.entrance.SetActive(false);boss.exit.SetActive(false);
-            var valve=Prop("Válvula principal",MinePropKind.FinalValve,"M06_VALVE","valve",161,1.05f,1.7f,2.1f);level.valve=valve.GetComponentInChildren<SpriteRenderer>().transform;
-            var lights=new List<SpriteRenderer>();foreach(float x in new[]{18f,41,72,94,128,156})lights.Add(Picture("Baliza de descarga",art.terrain[11],new Vector3(x,3),new Vector2(.65f,1.5f),5));level.dischargeLights=lights.ToArray();
-            Epilogue(level);CreatePlayer();level.props=props.ToArray();
+            var valve=Prop("Válvula principal",MinePropKind.FinalValve,"M06_VALVE","valve",FinalValveX,1.05f,1.7f,2.1f);level.valve=valve.GetComponentInChildren<SpriteRenderer>().transform;
+            level.mansionGate=Wall("Compuerta hacia La Mansión",MansionGateX,0,MansionGateHeight);
+            MansionDoor(MansionDoorX);
+            var lights=new List<SpriteRenderer>();foreach(float x in new[]{18f,41,72,94,128,156,MansionDoorX-2f})lights.Add(Picture("Baliza de descarga",art.terrain[11],new Vector3(x,3),new Vector2(.65f,1.5f),5));level.dischargeLights=lights.ToArray();
+            CreatePlayer();level.props=props.ToArray();
             WorldPresentationRepair.Mina();
             EditorSceneManager.SaveScene(scene,"Assets/Scenes/MinerTown.unity");
-            EditorBuildSettings.scenes=new[]{"Menu","LV1","AmazoniaTerrestre","AmazoniaAcuatica","MinerTown","Art/Sierra","Art/Pantano","Art/PantanoAcuatico","Art/MinerTown"}.Select(n=>new EditorBuildSettingsScene("Assets/Scenes/"+n+".unity",true)).ToArray();AssetDatabase.SaveAssets();
+            EditorBuildSettings.scenes=new[]{"Menu","LV1","AmazoniaTerrestre","AmazoniaAcuatica","MinerTown","LaMansion","Art/Sierra","Art/Pantano","Art/PantanoAcuatico","Art/MinerTown"}.Select(n=>"Assets/Scenes/"+n+".unity").Where(System.IO.File.Exists).Select(n=>new EditorBuildSettingsScene(n,true)).ToArray();AssetDatabase.SaveAssets();
         }
         private static Sprite Backing=>AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Art/Campaign/Sprites/TerrainBacking.asset");
         private static SpriteRenderer Picture(string name,Sprite sprite,Vector3 position,Vector2 size,int order,Transform parent=null)
@@ -128,15 +139,13 @@ namespace JuanCapi.Editor
             var c=go.GetComponent<CapsuleCollider2D>();c.offset=new Vector2(0,1.25f);c.size=new Vector2(1.65f,2.5f);c.sharedMaterial=AssetDatabase.LoadAssetAtPath<PhysicsMaterial2D>("Assets/Resources/Campaign/Movimiento.physicsMaterial2D");
             var p=go.AddComponent<PlayerController>();p.layerSuelo=1<<3;p.fuerzaSalto=7.2f;p.longitudRaycast=.2f;var driver=go.AddComponent<PlayerArtDriver>();driver.Install(art);go.AddComponent<SierraSword>();go.AddComponent<WeaponCombat>();
         }
-        private static void Epilogue(MineLevel level)
+        private static void MansionDoor(float x)
         {
-            var go=new GameObject("Epílogo · recuperación de la cuenca");go.transform.SetParent(root,false);go.transform.position=new Vector3(210,0);level.epilogueRoot=go;
-            Picture("Cuenca · semanas después",art.sierra,new Vector3(0,2.2f,4),new Vector2(45,15),-100,go.transform);
-            for(int i=0;i<8;i++)Picture("Orilla en recuperación",art.terrain[0],new Vector3(-12+i*3.5f,0),new Vector2(3.55f,1),0,go.transform);
-            Actor("Juan · epílogo",art.playerLand,art.playerPortrait,new Vector3(-5,.78f),.84f,go.transform);
-            for(int i=0;i<3;i++)Actor(new[]{"Mara · epílogo","Tico · epílogo","Luma · epílogo"}[i],art.allyControllers[i],art.allies[i],new Vector3(-1+i*3,0),1,go.transform);
-            Picture("Residuos recogidos",art.Icon("crate"),new Vector3(7,.55f),new Vector2(1.6f,1.1f),12,go.transform);
-            Picture("Taller de recuperación",art.Icon("bench"),new Vector3(-8,.6f),new Vector2(2,1.2f),12,go.transform);go.SetActive(false);
+            Picture("Paso a La Mansión · interior",Backing,new Vector3(x,DoorFrameHeight*.46f),new Vector2(DoorFrameHalfSpan*1.85f,DoorFrameHeight*.92f),-2).color=new Color(.05f,.07f,.12f,1f);
+            Picture("Paso a La Mansión · pilar izquierdo",art.terrain[9],new Vector3(x-DoorFrameHalfSpan,DoorFrameHeight*.5f),new Vector2(.55f,DoorFrameHeight),4);
+            Picture("Paso a La Mansión · pilar derecho",art.terrain[9],new Vector3(x+DoorFrameHalfSpan,DoorFrameHeight*.5f),new Vector2(.55f,DoorFrameHeight),4);
+            Picture("Paso a La Mansión · dintel",art.terrain[8],new Vector3(x,DoorFrameHeight),new Vector2(DoorFrameHalfSpan*2.7f,.65f),5);
+            Prop("Puerta hacia La Mansión",MinePropKind.MansionDoor,"M06_MANSION_DOOR","valve",x,MansionDoorY,1.4f,1.8f);
         }
     }
 }
