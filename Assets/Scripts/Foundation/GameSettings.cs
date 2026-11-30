@@ -85,7 +85,7 @@ namespace JuanCapi
         private const string ConsumableAction = "Consumible"; // Nombre de la acción para usar consumibles medicinales (mandarinas)
         private const string ConsumablePadLabel = "R3"; // Etiqueta del botón del stick derecho en mando para consumibles
         static readonly string[] PadActions = { "Izquierda", "Derecha", "Saltar", "Atacar", "Dash", "Escudo", "Interactuar", "Concentrar", "Cambiar arma", "Nadar arriba", "Nadar abajo", ConsumableAction };
-        static readonly bool[] padNow = new bool[PadActions.Length], padPrev = new bool[PadActions.Length];
+        static readonly bool[] padNow = new bool[PadActions.Length], padPrev = new bool[PadActions.Length], padBlocked = new bool[PadActions.Length];
         static int padFrame = -1;
         /// <summary>true si el ultimo dispositivo usado fue el mando (no teclado/raton).</summary>
         public static bool UsingGamepad { get; private set; }
@@ -116,13 +116,21 @@ namespace JuanCapi
         {
             if (padFrame == Time.frameCount) return; padFrame = Time.frameCount;
             var pad = UnityEngine.InputSystem.Gamepad.current; var kb = UnityEngine.InputSystem.Keyboard.current; var mouse = UnityEngine.InputSystem.Mouse.current;
-            for (int i = 0; i < PadActions.Length; i++) { padPrev[i] = padNow[i]; padNow[i] = pad != null && PadRaw(pad, PadActions[i], false); }
+            for (int i = 0; i < PadActions.Length; i++) { padPrev[i] = padNow[i]; padNow[i] = pad != null && PadRaw(pad, PadActions[i], false); if (padBlocked[i] && !padNow[i]) padBlocked[i] = false; }
             bool kbMouse = (kb != null && kb.anyKey.wasPressedThisFrame) || (mouse != null && (mouse.delta.ReadValue().sqrMagnitude > 0 || mouse.leftButton.wasPressedThisFrame || mouse.rightButton.wasPressedThisFrame));
             bool padActive = pad != null && (System.Array.IndexOf(padNow, true) >= 0 || pad.startButton.isPressed || pad.selectButton.isPressed || pad.rightStick.ReadValue().magnitude > StickDead || pad.rightStickButton.isPressed);
             if (kbMouse) UsingGamepad = false; else if (padActive) UsingGamepad = true;
         }
-        static bool PadDown(string action) { PadRefresh(); int i = System.Array.IndexOf(PadActions, action); return i >= 0 && padNow[i] && !padPrev[i]; }
-        static bool PadHeld(string action) { PadRefresh(); var pad = UnityEngine.InputSystem.Gamepad.current; return pad != null && PadRaw(pad, action, true); }
+        /// <summary>Actualiza la detección de dispositivo activo (mando vs teclado/ratón) también en menús.</summary>
+        public static void PollDevice() { PadRefresh(); }
+        /// <summary>Bloquea hasta soltar los botones del mando pulsados al cerrar un menú para que no disparen acciones de juego.</summary>
+        public static void SuppressUntilRelease()
+        {
+            padFrame = -1; PadRefresh();
+            for (int i = 0; i < PadActions.Length; i++) padBlocked[i] = padNow[i];
+        }
+        static bool PadDown(string action) { PadRefresh(); int i = System.Array.IndexOf(PadActions, action); return i >= 0 && !padBlocked[i] && padNow[i] && !padPrev[i]; }
+        static bool PadHeld(string action) { PadRefresh(); int i = System.Array.IndexOf(PadActions, action); if (i >= 0 && padBlocked[i]) return false; var pad = UnityEngine.InputSystem.Gamepad.current; return pad != null && PadRaw(pad, action, true); }
         /// <summary>Boton Start recien pulsado (pausa).</summary>
         public static bool StartDown() { var pad = UnityEngine.InputSystem.Gamepad.current; return pad != null && pad.startButton.wasPressedThisFrame; }
         /// <summary>Dirección arriba mantenida (W, flecha arriba, stick o cruceta arriba) para ataques direccionales.</summary>

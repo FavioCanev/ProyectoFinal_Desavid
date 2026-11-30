@@ -10,10 +10,11 @@ namespace JuanCapi
         private const float MeleeForwardOffset=0.7f; // Adelanto desde el borde frontal del cuerpo visible para centrar el zarpazo
         private const float MeleeHitWidth=1.65f; // Ancho de la hitbox del zarpazo frontal
         private const float MeleeHitMinHeight=1.2f; // Altura mínima de la hitbox del zarpazo para cubrir ataques desde tierra o vuelo
-        private const float MeleeTelegraphHeight=0.28f; // Grosor visual del rectángulo de aviso del zarpazo
-        private const float SpecialTelegraphOffset=2.4f; // Adelanto del rectángulo de aviso desde el frente del cuerpo en salto o picado
-        private const float SpecialTelegraphWidth=3.5f; // Ancho del rectángulo de aviso en salto o picado
-        private const float SpecialTelegraphHeight=0.25f; // Grosor visual del aviso de salto o picado
+        private const float MeleeWindupDuration=0.42f; // Duración del aviso del zarpazo frontal
+        private const float SpecialWindupDuration=0.5f; // Duración del aviso del salto o caída en picado
+        private const float MeleeStrikeDuration=0.22f; // Duración activa del zarpazo frontal
+        private const float DiveStrikeDuration=0.6f; // Duración de la caída en picado de la variante voladora
+        private const float AttackRecoverDuration=0.45f; // Duración de la recuperación tras atacar
         private const float SpecialAttackPad=0.14f; // Margen extra sobre el collider ajustado durante salto o picado
         private const float DiveSpeed=11f; // Velocidad de caída en picado de la variante voladora
         private const int AttackDamageQuarters=2; // Daño de medio corazón (2 cuartos) en ataques de enemigos de la sierra
@@ -43,12 +44,12 @@ namespace JuanCapi
         private Vector2 attackOrigin,jumpVelocity;
         private int special;   // 0 zarpazo, 1 salto, 2 picado
         private bool hitThisAttack;
-        private SierraThreat warning;
+        private AttackPose pose;
         private string lootId;
         private void Start()
         {
             lootId=EnemyLoot.ResolveId(gameObject,persistentId);
-            warning=SierraThreat.Create(transform);
+            pose=AttackPose.Attach(gameObject,actor!=null?actor.sprite:null);
             EnsureBodyFit(actor!=null?actor.sprite:null,!flying);
             if(!flying&&TryFindGround(transform.position.x,transform.position.y,InitialGroundSnapDrop,out float groundY))
                 transform.position=new Vector3(transform.position.x,groundY,transform.position.z);
@@ -62,15 +63,16 @@ namespace JuanCapi
             if(Time.time<stunnedUntil)
             {
                 if(!flying&&transform.position.y>homeY){var f=transform.position;f.y=Mathf.MoveTowards(f.y,homeY,GroundedFallSpeed*Time.deltaTime);transform.position=f;}
-                actor.Play("Hurt");warning.Hide();return;
+                actor.Play("Hurt");pose?.Cancel();return;
             }
             if(state==0)
             {
                 if(Mathf.Abs(dx)<2.1f&&Mathf.Abs(dy)<2)
-                {state=1;special=0;phaseUntil=Time.time+.42f;facing=dx<0f?-1f:1f;actor.Face(facing);BodyFit?.SyncNow();attackOrigin=BodyCenter;actor.Play("Telegraph",true);}
+                {state=1;special=0;phaseUntil=Time.time+MeleeWindupDuration;facing=dx<0f?-1f:1f;actor.Face(facing);BodyFit?.SyncNow();attackOrigin=BodyCenter;actor.Play("Telegraph",true);pose?.Anticipate(Vector2.right*SpriteFacing(facing),MeleeWindupDuration);}
                 else if((leaper||diver)&&Mathf.Abs(dx)<6.5f&&Mathf.Abs(dx)>2.6f&&Mathf.Abs(dy)<(diver?6:2.5f))
-                {state=1;special=diver?2:1;phaseUntil=Time.time+.5f;facing=dx<0f?-1f:1f;actor.Face(facing);BodyFit?.SyncNow();attackOrigin=BodyCenter;actor.Play("Telegraph",true);
-                 jumpVelocity=diver?(p-attackOrigin).normalized*DiveSpeed:new Vector2(dx/LeapHorizontalTime,LeapInitialVy);}
+                {state=1;special=diver?2:1;phaseUntil=Time.time+SpecialWindupDuration;facing=dx<0f?-1f:1f;actor.Face(facing);BodyFit?.SyncNow();attackOrigin=BodyCenter;actor.Play("Telegraph",true);
+                 jumpVelocity=diver?(p-attackOrigin).normalized*DiveSpeed:new Vector2(dx/LeapHorizontalTime,LeapInitialVy);
+                 pose?.Anticipate(diver?(p-attackOrigin).normalized:new Vector2(SpriteFacing(facing),1f),SpecialWindupDuration);}
                 else
                 {
                     if(Mathf.Abs(dx)<7)facing=dx<0f?-1f:1f;
@@ -86,11 +88,11 @@ namespace JuanCapi
             {
                 float dir=SpriteFacing(facing);
                 Vector2 meleeCenter=BodyFront(dir,MeleeForwardOffset,BodyHalfRatio);
-                if(special==0)warning.Show(meleeCenter,MeleeHitWidth,MeleeTelegraphHeight);
-                else warning.Show(BodyFront(dir,SpecialTelegraphOffset,BodyHalfRatio),SpecialTelegraphWidth,SpecialTelegraphHeight);
                 if(Time.time>=phaseUntil)
                 {
-                    state=2;phaseUntil=Time.time+(special==0?.22f:special==1?LeapMaxDuration:.6f);actor.Play("Attack",true);hitThisAttack=false;
+                    float strikeDur=special==0?MeleeStrikeDuration:special==1?LeapMaxDuration:DiveStrikeDuration;
+                    state=2;phaseUntil=Time.time+strikeDur;actor.Play("Attack",true);hitThisAttack=false;
+                    pose?.Strike(special==2?jumpVelocity.normalized:Vector2.right*dir,strikeDur);
                     float meleeHeight=Mathf.Max(MeleeHitMinHeight,BodySize.y);
                     if(special==0&&OverlapsPlayerBox(game.Player,meleeCenter,new Vector2(MeleeHitWidth,meleeHeight)))game.Player.DamageQuarters(BodyCenter,AttackDamageQuarters);
                 }
@@ -98,7 +100,7 @@ namespace JuanCapi
             else if(special!=0&&Time.time<phaseUntil)
             {
                 // Salto en arco (gravedad simple hasta aterrizar) o picado recto: daña al tocar; al terminar vuelve a su altura de patrulla.
-                warning.Hide();if(special==1)jumpVelocity.y-=LeapGravity*Time.deltaTime;
+                if(special==1)jumpVelocity.y-=LeapGravity*Time.deltaTime;
                 var prev=transform.position;
                 var v=prev+(Vector3)jumpVelocity*Time.deltaTime;v.x=Mathf.Clamp(v.x,left,right);
                 if(special==1&&jumpVelocity.y<=0f)
@@ -113,7 +115,7 @@ namespace JuanCapi
             else if(Time.time>=phaseUntil)
             {
                 if(special==1&&!flying){var v=transform.position;v.y=homeY;transform.position=v;jumpVelocity=Vector2.zero;}
-                warning.Hide();state=0;special=0;stunnedUntil=Time.time+.45f;
+                pose?.Recover(AttackRecoverDuration);state=0;special=0;stunnedUntil=Time.time+AttackRecoverDuration;
             }
             actor.Face(facing);
         }
@@ -131,7 +133,7 @@ namespace JuanCapi
         protected override void Hit(Vector2 origin)
         {
             if(Dead||GameRuntime.Instance?.CanPlay!=true)return;
-            health--;stunnedUntil=Time.time+.3f;state=0;warning?.Hide();
+            health--;stunnedUntil=Time.time+.3f;state=0;pose?.Cancel();
             GameFeel.Flash(Renderers,HitFlashDuration);
             Vector2 hitCenter=BodyCenter;
             float knockDir=Mathf.Sign(hitCenter.x-origin.x);if(knockDir==0)knockDir=-SpriteFacing(facing);

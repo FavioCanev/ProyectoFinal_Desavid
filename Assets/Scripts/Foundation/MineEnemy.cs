@@ -6,10 +6,12 @@ namespace JuanCapi
         private const float KnockbackDistance=0.45f; // Distancia de retroceso horizontal al ser impactado para simular empuje como en Hollow Knight
         private const float HitBurstRadius=0.5f; // Radio del pulso de chispas al recibir un golpe
         private const float DeathBurstRadius=1.3f; // Radio mayor del estallido al ser destruido para mayor impacto visual
-        private const float TelegraphOriginPad=0.1f; // Separación desde el contorno visible para iniciar la flecha de aviso
-        private const float DroneTelegraphLength=2f; // Largo de la flecha de aviso del picado del dron
-        private const float ChargerTelegraphLength=6f; // Largo de la flecha de aviso del guardia embestidor
-        private const float GuardTelegraphLength=3.5f; // Largo de la flecha de aviso del tajo frontal del guardia
+        private const float DroneWindupDuration=0.5f; // Duración del aviso de picado del dron
+        private const float GuardWindupDuration=0.6f; // Duración del aviso del guardia minero
+        private const float DroneStrikeDuration=0.65f; // Duración activa del picado del dron
+        private const float ChargerStrikeDuration=0.55f; // Duración activa de la embestida del guardia
+        private const float GuardStrikeDuration=0.3f; // Duración activa del tajo frontal del guardia
+        private const float AttackRecoverDuration=0.8f; // Duración de la recuperación tras atacar
         private const float BodyAttackPad=0.12f; // Margen extra sobre el collider ajustado en picado de dron o embestida
         private const float GuardMeleeOffset=0.9f; // Adelanto desde el borde frontal del cuerpo visible para el tajo del guardia
         private const float GuardMeleeWidth=2.1f; // Ancho de la hitbox del tajo frontal del guardia
@@ -24,9 +26,9 @@ namespace JuanCapi
         private const int GuardHealth=4,DroneHealth=2;
         public bool Dead=>health<=0;public string StateName=>new[]{"Patrol","Telegraph","Attack","Recovery"}[state];
         public float TimeToStrike=>state==1?Mathf.Max(0,until-Time.time):-1;
-        private int state;private float until,started,facing=1;private bool hit;private Vector3 home,origin,target;private AttackTelegraph warning;private string lootId;
+        private int state;private float until,started,facing=1;private bool hit;private Vector3 home,origin,target;private AttackPose pose;private string lootId;
         private GameRuntime Game=>GameRuntime.Instance;
-        private void Start(){lootId=EnemyLoot.ResolveId(gameObject,null);home=transform.position;warning=AttackTelegraph.Create(transform);if(!summoned)health=Mathf.Min(health,drone?DroneHealth:GuardHealth);EnsureBodyFit(actor!=null?actor.sprite:null,!drone);}
+        private void Start(){lootId=EnemyLoot.ResolveId(gameObject,null);home=transform.position;pose=AttackPose.Attach(gameObject,actor!=null?actor.sprite:null);if(!summoned)health=Mathf.Min(health,drone?DroneHealth:GuardHealth);EnsureBodyFit(actor!=null?actor.sprite:null,!drone);}
         private void Update()
         {
             if(Dead||Game?.CanPlay!=true)return;
@@ -39,15 +41,16 @@ namespace JuanCapi
                 if(delta.magnitude>10||Camera.main==null||Mathf.Abs(bodyCenter.x-Camera.main.transform.position.x)>Camera.main.orthographicSize*Camera.main.aspect)return;
                 if(!drone&&Mathf.Abs(delta.x)>3)
                 {var pos=transform.position;pos.x=Mathf.Clamp(pos.x+facing*2*Time.deltaTime,home.x-3,home.x+3);transform.position=pos;actor.Play("Run");return;}
-                state=1;until=Time.time+(drone?.5f:.6f);actor.Face(facing);actor.Play("Telegraph",true);origin=transform.position;
+                float windupDur=drone?DroneWindupDuration:GuardWindupDuration;
+                state=1;until=Time.time+windupDur;actor.Face(facing);actor.Play("Telegraph",true);origin=transform.position;
                 target=new Vector3(Mathf.Clamp(p.x,home.x-3,home.x+3),home.y-(drone?2:0));
+                pose?.Anticipate(drone?(Vector2)(target-origin):Vector2.right*SpriteFacing(facing),windupDur);
             }
             else if(state==1)
             {
                 float dir=SpriteFacing(facing);
                 Vector2 diveDir=(Vector2)(target-origin);
-                warning.Arrow(drone?BodyEdge(diveDir,TelegraphOriginPad):BodyFront(dir,TelegraphOriginPad,BodyHalfRatio),drone?diveDir:Vector2.right*dir,drone?DroneTelegraphLength:charger?ChargerTelegraphLength:GuardTelegraphLength);
-                if(Time.time>=until){state=2;started=Time.time;until=Time.time+(drone?.65f:charger?.55f:.3f);hit=false;warning.Hide();actor.Play("Attack",true);}
+                if(Time.time>=until){float strikeDur=drone?DroneStrikeDuration:charger?ChargerStrikeDuration:GuardStrikeDuration;state=2;started=Time.time;until=Time.time+strikeDur;hit=false;actor.Play("Attack",true);pose?.Strike(drone?diveDir:Vector2.right*dir,strikeDur);}
             }
             else if(state==2)
             {
@@ -56,7 +59,7 @@ namespace JuanCapi
                 if(charger){var pos=transform.position;pos.x=Mathf.Clamp(pos.x+dir*11*Time.deltaTime,home.x-5,home.x+5);transform.position=pos;}
                 bool contact=drone||charger?OverlapsPlayerBody(Game.Player,BodyAttackPad,BodyAttackPad):OverlapsPlayerBox(Game.Player,BodyFront(dir,GuardMeleeOffset,BodyHalfRatio),new Vector2(GuardMeleeWidth,Mathf.Max(GuardMeleeMinHeight,BodySize.y)));
                 if(!hit&&contact){hit=true;Game.Player.DamageQuarters(BodyCenter,drone?DroneAttackDamageQuarters:GuardAttackDamageQuarters,true);}
-                if(Time.time>=until){state=3;until=Time.time+.8f;actor.Play("Idle");}
+                if(Time.time>=until){state=3;until=Time.time+AttackRecoverDuration;actor.Play("Idle");pose?.Recover(AttackRecoverDuration);}
             }
             else
             {if(drone)transform.position=Vector3.MoveTowards(transform.position,home,2*Time.deltaTime);if(Time.time>=until)state=0;}
@@ -83,6 +86,6 @@ namespace JuanCapi
                 if(!summoned)EnemyLoot.DropNormal(hitCenter,lootId);
             }
         }
-        public void Retire(){health=0;if(warning!=null)warning.Hide();DisableCombatColliders();actor.Defeat();enabled=false;}
+        public void Retire(){health=0;pose?.Cancel();DisableCombatColliders();actor.Defeat();enabled=false;}
     }
 }

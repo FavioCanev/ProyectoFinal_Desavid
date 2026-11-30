@@ -34,13 +34,9 @@ namespace JuanCapi
         public float leftX = DefaultLeftX, rightX = DefaultRightX, floorY = DefaultFloorY, wallTopY = DefaultWallTopY;
         public int maxHealth = DefaultMaxHealth;
 
-        // Constantes de combate, hitboxes y avisos
+        // Constantes de combate y hitboxes
         private const float HitBurstRadius = 0.5f;       // Radio de chispas de plasma al recibir un golpe
         private const float DeathBurstRadius = 1.4f;     // Radio del estallido al ser derrotada o retirarse en fase 1
-        private const float TelegraphOriginPad = 0.12f;  // Separación desde el contorno visible para iniciar la flecha de aviso
-        private const float LungeTelegraphLength = 6f;   // Largo de la flecha de aviso en la embestida por el suelo
-        private const float DiveTelegraphLength = 5f;    // Largo de la flecha de aviso en el picado diagonal
-        private const float ThrowTelegraphLength = 5f;   // Largo de la flecha de aviso al preparar el lanzamiento del pico
         private const float ThrowOriginPadX = 0.25f;     // Separación frontal desde el cuerpo visible al soltar el pico bumerán
         private const float ThrowHeightRatio = 0.62f;    // Altura relativa de la mano sobre el cuerpo al lanzar el pico
         private const float ThrowEdgeInset = 0.5f;       // Desplazamiento hacia dentro al pararse a lanzar el pico
@@ -129,7 +125,6 @@ namespace JuanCapi
         private Vector2 diveTarget, velocity;
         private Vector3 retreatSeatTarget;
         private bool hitThisAttack, retreatOnZeroHealth;
-        private AttackTelegraph warning;
         private CapatazaPickaxe pickaxe;
         private BoxCollider2D box;
         private GameRuntime Game => GameRuntime.Instance;
@@ -137,7 +132,6 @@ namespace JuanCapi
         private void Awake()
         {
             box = GetComponent<BoxCollider2D>();
-            warning = AttackTelegraph.Create(transform);
             EnsureBodyFit(body, true);
             EnforceArenaBounds();
             Health = maxHealth;
@@ -171,7 +165,6 @@ namespace JuanCapi
             Current = State.Seated;
             if (body != null) body.enabled = false;
             if (box != null) box.enabled = false;
-            warning?.Hide();
         }
 
         public void PrepareForPhase1(Vector3 homeSeat)
@@ -274,19 +267,14 @@ namespace JuanCapi
             {
                 case CapatazaAttack.Lunge:
                     Telegraph(Mathf.Max(MinTelegraphTime, LungeTelegraphTime * pauseMultiplier));
-                    float lungeDir = SpriteFacing(-side);
-                    warning.Arrow(BodyFront(lungeDir, TelegraphOriginPad, BodyHalfRatio), Vector2.right * lungeDir, LungeTelegraphLength);
                     break;
                 case CapatazaAttack.Dive:
                     diveTarget = ComputeDiveTarget();
                     Telegraph(Mathf.Max(MinTelegraphTime, DiveTelegraphTime * pauseMultiplier));
-                    Vector2 diveVec = diveTarget - BodyCenter;
-                    warning.Arrow(BodyEdge(diveVec, TelegraphOriginPad), diveVec, DiveTelegraphLength);
+                    frames.Play(diveWindup, WindupFps * speedMultiplier, false, true);
                     break;
                 case CapatazaAttack.Throw:
                     Telegraph(Mathf.Max(MinTelegraphTime, ThrowTelegraphTime * pauseMultiplier));
-                    float throwDir = SpriteFacing(-side);
-                    warning.Arrow(BodyFront(throwDir, TelegraphOriginPad, ThrowHeightRatio), Vector2.right * throwDir, ThrowTelegraphLength);
                     break;
             }
         }
@@ -298,7 +286,6 @@ namespace JuanCapi
             Show(true);
             Current = State.Kneel;
             box.enabled = false;
-            warning.Hide();
             velocity = Vector2.zero;
             if (pickaxe != null) Destroy(pickaxe.gameObject);
             Place(new Vector2(Mathf.Clamp(transform.position.x, leftX + KneelEdgeMargin, rightX - KneelEdgeMargin), floorY));
@@ -312,7 +299,6 @@ namespace JuanCapi
         {
             Current = State.Leave;
             box.enabled = false;
-            warning.Hide();
             frames.Play(retreat, LeaveFps * speedMultiplier, false, true);
             velocity = new Vector2(0f, LeaveSpeed * speedMultiplier);
             until = Time.time + LeaveDuration / speedMultiplier;
@@ -325,7 +311,6 @@ namespace JuanCapi
             Current = State.RetreatPose;
             Show(true);
             box.enabled = false;
-            warning.Hide();
             velocity = Vector2.zero;
             if (pickaxe != null) Destroy(pickaxe.gameObject);
             Place(new Vector2(Mathf.Clamp(transform.position.x, leftX + KneelEdgeMargin, rightX - KneelEdgeMargin), floorY));
@@ -401,7 +386,6 @@ namespace JuanCapi
 
         private void StartAttack()
         {
-            warning.Hide();
             Current = State.Attack;
             float dir = SpriteFacing(-side);
             switch (attack)
@@ -531,7 +515,6 @@ namespace JuanCapi
             Current = Defeated ? State.Kneel : (RetreatingFromPhase1 ? State.Seated : State.Hidden);
             body.enabled = false;
             box.enabled = false;
-            warning?.Hide();
             if (Defeated) gameObject.SetActive(false);
         }
     }

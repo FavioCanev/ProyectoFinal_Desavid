@@ -29,10 +29,48 @@ namespace JuanCapi
         private CanvasScaler scaler;
         private float nextNavTime;
         private Vector2 lastNavDir;
+        private int menuInputUnlockFrame;
+        private bool waitConfirmRelease, waitCancelRelease;
         private Text backButtonLabel;
         private SymbolGraphic menuNavMouse;
         private Text menuNavLabel;
         private readonly List<KeyValuePair<string, Text>> controlActionLabels = new List<KeyValuePair<string, Text>>();
+        private const int MenuTransitionLockFrames = 1; // Frames de bloqueo tras cambiar de pantalla para evitar doble confirmación o cancelación
+        private const float MenuNavDeadzone = 0.35f; // Zona muerta del stick izquierdo al navegar menús con mando
+        private const float MenuNavInitialDelay = 0.3f; // Espera inicial en segundos antes de repetir navegación direccional
+        private const float MenuNavRepeatDelay = 0.14f; // Intervalo en segundos entre pasos al mantener dirección en menús
+        private const float MenuSliderStep = 0.05f; // Incremento por paso al ajustar deslizadores con mando
+        private const string SubmitAxisName = "Submit"; // Eje de confirmación de uGUI reservado a teclado (el mando usa GameInterface)
+        private const string CancelAxisName = "Cancel"; // Eje de cancelación de uGUI desactivado para evitar doble retroceso
+        private const string HorizontalAxisName = "Horizontal"; // Eje horizontal de uGUI restringido a teclado
+        private const string VerticalAxisName = "Vertical"; // Eje vertical de uGUI restringido a teclado
+        // Restringe StandaloneInputModule a teclado y ratón para que GameInterface sea el único responsable del mando.
+        private sealed class MenuInputOverride : BaseInput
+        {
+            public GameInterface owner;
+            public override bool GetButtonDown(string buttonName)
+            {
+                if (owner != null && owner.IsMenuInputLocked) return false;
+                if (buttonName == SubmitAxisName) return Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter);
+                if (buttonName == CancelAxisName) return false;
+                return false;
+            }
+            public override float GetAxisRaw(string axisName)
+            {
+                if (owner != null && owner.IsMenuInputLocked) return 0f;
+                if (axisName == HorizontalAxisName) return (Input.GetKey(KeyCode.RightArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f);
+                if (axisName == VerticalAxisName) return (Input.GetKey(KeyCode.UpArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.DownArrow) ? 1f : 0f);
+                return 0f;
+            }
+        }
+        private bool IsMenuInputLocked => Time.frameCount <= menuInputUnlockFrame;
+        private void LockMenuInput()
+        {
+            menuInputUnlockFrame = Time.frameCount + MenuTransitionLockFrames;
+            var pad = UnityEngine.InputSystem.Gamepad.current;
+            waitConfirmRelease = pad != null && pad.buttonSouth.isPressed;
+            waitCancelRelease = pad != null && (pad.buttonEast.isPressed || pad.startButton.isPressed);
+        }
         private const string PadBackLabel = "Volver  [B]"; // Texto del botón de volver con mando (botón B estilo Hollow Knight)
         private const string KeyboardBackLabel = "Volver  [Esc]"; // Texto del botón de volver con teclado
         private const string PadMenuNavLabel = "Stick/Cruceta + A"; // Pista de navegación y selección con mando (esquema Hollow Knight)
@@ -66,7 +104,9 @@ namespace JuanCapi
             hud.gameObject.SetActive(false);
             toastRoot=Rect("Notificación",stage,290,650,700,46); Box(toastRoot,0,0,700,46,Ink);
             toast=Label(toastRoot,"",12,0,676,46,19,TextAnchor.MiddleCenter); toastRoot.gameObject.SetActive(false);
-            var e=new GameObject("Entrada UI",typeof(EventSystem),typeof(StandaloneInputModule)); e.transform.SetParent(transform,false); events=e.GetComponent<EventSystem>();
+            var e=new GameObject("Entrada UI",typeof(EventSystem),typeof(StandaloneInputModule),typeof(MenuInputOverride)); e.transform.SetParent(transform,false); events=e.GetComponent<EventSystem>();
+            var inputOverride=e.GetComponent<MenuInputOverride>(); inputOverride.owner=this;
+            e.GetComponent<StandaloneInputModule>().inputOverride=inputOverride;
         }
         private void Update()
         {
@@ -105,7 +145,17 @@ namespace JuanCapi
                 return;
             }
             var padCurrent=UnityEngine.InputSystem.Gamepad.current;
-            bool cancel=Input.GetKeyDown(KeyCode.Escape)||GameInput.StartDown()||(IsOpen&&padCurrent!=null&&padCurrent.buttonEast.wasPressedThisFrame);
+            GameInput.PollDevice();
+            if(waitConfirmRelease&&(padCurrent==null||!padCurrent.buttonSouth.isPressed)) waitConfirmRelease=false;
+            if(waitCancelRelease&&(padCurrent==null||(!padCurrent.buttonEast.isPressed&&!padCurrent.startButton.isPressed))) waitCancelRelease=false;
+            if(IsOpen&&IsMenuInputLocked)
+            {
+                if(backButtonLabel!=null&&backButtonLabel.gameObject.activeInHierarchy) backButtonLabel.text=GameInput.UsingGamepad?PadBackLabel:KeyboardBackLabel;
+                if(screen=="menu") RefreshMenuNavHint();
+                return;
+            }
+            bool padCancel=!waitCancelRelease&&(GameInput.StartDown()||(IsOpen&&padCurrent!=null&&padCurrent.buttonEast.wasPressedThisFrame));
+            bool cancel=Input.GetKeyDown(KeyCode.Escape)||padCancel;
             if(cancel)
             {
                 var emote=Game.Player!=null?Game.Player.GetComponent<PlayerEmotes>():null;
@@ -127,6 +177,7 @@ namespace JuanCapi
         }
         private void Begin(string name, string title, string subtitle, Action onBack=null)
         {
+            LockMenuInput();
             screen=name; back=onBack; rebind=null;
             backButtonLabel=null; controlActionLabels.Clear(); menuNavLabel=null; menuNavMouse=null;
             if(page!=null) { page.gameObject.SetActive(false); Destroy(page.gameObject); }
@@ -184,6 +235,7 @@ namespace JuanCapi
         public void Play()
         {
             if(Game.Cinematic){ResumeCinematic();return;}
+            LockMenuInput();
             screen="game"; back=null; if(page!=null) { page.gameObject.SetActive(false); Destroy(page.gameObject); page=null; }
             heartsNeedRefresh=true;
             Time.timeScale=1; Game.ResumeInput(); prompt.text="";PromptIcon(null);
@@ -477,70 +529,72 @@ namespace JuanCapi
         private void Focus(Selectable selectable)
         {
             if(selectable==null||!selectable.interactable||!selectable.gameObject.activeInHierarchy) selectable=FirstSelectable();
-            if(selectable!=null&&events!=null) events.SetSelectedGameObject(selectable.gameObject);
+            if(selectable!=null&&events!=null)
+            {
+                if(events.currentSelectedGameObject==selectable.gameObject) events.SetSelectedGameObject(null);
+                events.SetSelectedGameObject(selectable.gameObject);
+            }
         }
         // Navegacion de menus con mando: stick/cruceta, recuperacion de foco y boton A (aceptar)
         private void UpdateMenuNavigation()
         {
-            var pad=UnityEngine.InputSystem.Gamepad.current;
-            if(pad==null) return;
-            var stick=pad.leftStick.ReadValue(); var dpad=pad.dpad;
-            const float dead=.35f;
-            int x=stick.x>dead||dpad.right.isPressed?1:(stick.x<-dead||dpad.left.isPressed?-1:0);
-            int y=stick.y>dead||dpad.up.isPressed?1:(stick.y<-dead||dpad.down.isPressed?-1:0);
-            bool moving=x!=0||y!=0;
+            if(page==null) return;
             var cur=events!=null?events.currentSelectedGameObject:null;
-            bool lost=cur==null||!cur.activeInHierarchy;
-            // Si la seleccion se pierde (clic en vacio o elemento destruido), se recupera con movimiento del mando o boton A
-            if(lost)
+            var curSel=cur!=null?cur.GetComponent<Selectable>():null;
+            bool invalidFocus=cur==null||!cur.activeInHierarchy||!cur.transform.IsChildOf(page)||curSel==null||!curSel.interactable;
+            // Garantiza foco siempre en un elemento interactuable visible de la página actual
+            if(invalidFocus)
             {
-                if(moving||pad.buttonSouth.wasPressedThisFrame) { Focus(FirstSelectable()); nextNavTime=Time.unscaledTime+.3f; lastNavDir=new Vector2(x,y); }
-                return;
+                Focus(FirstSelectable());
+                cur=events!=null?events.currentSelectedGameObject:null;
+                curSel=cur!=null?cur.GetComponent<Selectable>():null;
             }
-            // Aceptar con buttonSouth (A)
-            if(pad.buttonSouth.wasPressedThisFrame)
+            var pad=UnityEngine.InputSystem.Gamepad.current;
+            if(pad==null||cur==null||curSel==null) return;
+            // Aceptar con buttonSouth (A) solo cuando no se espera soltar de la pantalla anterior
+            if(!waitConfirmRelease&&pad.buttonSouth.wasPressedThisFrame)
             {
                 var btn=cur.GetComponent<Button>();
                 if(btn!=null&&btn.interactable) btn.onClick.Invoke();
                 else ExecuteEvents.Execute(cur,new BaseEventData(events),ExecuteEvents.submitHandler);
                 return;
             }
+            var stick=pad.leftStick.ReadValue(); var dpad=pad.dpad;
+            int x=stick.x>MenuNavDeadzone||dpad.right.isPressed?1:(stick.x<-MenuNavDeadzone||dpad.left.isPressed?-1:0);
+            int y=stick.y>MenuNavDeadzone||dpad.up.isPressed?1:(stick.y<-MenuNavDeadzone||dpad.down.isPressed?-1:0);
+            bool moving=x!=0||y!=0;
             if(moving)
             {
                 bool isNew=(x!=(int)lastNavDir.x||y!=(int)lastNavDir.y);
                 if(isNew||Time.unscaledTime>=nextNavTime)
                 {
-                    nextNavTime=Time.unscaledTime+(isNew?.3f:.14f);
+                    nextNavTime=Time.unscaledTime+(isNew?MenuNavInitialDelay:MenuNavRepeatDelay);
                     lastNavDir=new Vector2(x,y);
-                    var sel=cur.GetComponent<Selectable>();
-                    if(sel!=null)
+                    if(curSel is Slider slider&&x!=0&&Mathf.Abs(x)>=Mathf.Abs(y))
                     {
-                        if(sel is Slider slider&&x!=0&&Mathf.Abs(x)>=Mathf.Abs(y))
-                        {
-                            if(slider.interactable) slider.value=Mathf.Clamp(slider.value+x*.05f,slider.minValue,slider.maxValue);
-                            return;
-                        }
-                        Selectable next=null;
-                        if(Mathf.Abs(y)>=Mathf.Abs(x)&&y!=0)
-                        {
-                            if(y>0) next=sel.FindSelectableOnUp();
-                            else if(y<0) next=sel.FindSelectableOnDown();
-                        }
-                        else if(x!=0)
-                        {
-                            if(x<0) next=sel.FindSelectableOnLeft();
-                            else if(x>0) next=sel.FindSelectableOnRight();
-                        }
-                        if(next==null)
-                        {
-                            if(x>0) next=sel.FindSelectableOnRight();
-                            else if(x<0) next=sel.FindSelectableOnLeft();
-                            else if(y>0) next=sel.FindSelectableOnUp();
-                            else if(y<0) next=sel.FindSelectableOnDown();
-                        }
-                        if(next==null) next=FindFallbackSelectable(sel,x,y);
-                        if(next!=null&&next.interactable&&next.gameObject.activeInHierarchy) Focus(next);
+                        if(slider.interactable) slider.value=Mathf.Clamp(slider.value+x*MenuSliderStep,slider.minValue,slider.maxValue);
+                        return;
                     }
+                    Selectable next=null;
+                    if(Mathf.Abs(y)>=Mathf.Abs(x)&&y!=0)
+                    {
+                        if(y>0) next=curSel.FindSelectableOnUp();
+                        else if(y<0) next=curSel.FindSelectableOnDown();
+                    }
+                    else if(x!=0)
+                    {
+                        if(x<0) next=curSel.FindSelectableOnLeft();
+                        else if(x>0) next=curSel.FindSelectableOnRight();
+                    }
+                    if(next==null)
+                    {
+                        if(x>0) next=curSel.FindSelectableOnRight();
+                        else if(x<0) next=curSel.FindSelectableOnLeft();
+                        else if(y>0) next=curSel.FindSelectableOnUp();
+                        else if(y<0) next=curSel.FindSelectableOnDown();
+                    }
+                    if(next==null) next=FindFallbackSelectable(curSel,x,y);
+                    if(next!=null&&next.interactable&&next.gameObject.activeInHierarchy) Focus(next);
                 }
             }
             else lastNavDir=Vector2.zero;

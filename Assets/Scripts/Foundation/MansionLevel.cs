@@ -64,6 +64,8 @@ namespace JuanCapi
         private const float FallbackLandingX=119.58f; // Posición X de respaldo del rellano superior ante la puerta dibujada
         private const float FallbackDoorX=119.98f; // Posición X de respaldo del umbral de la puerta dibujada
         private const float FallbackLandingY=1.60f; // Altura de respaldo del rellano superior sobre la fachada dibujada
+        private const float PropInteractRange=2.4f; // Distancia máxima de interacción con props (igual que MineLevel y MineProp)
+        private const string InteractActionName="Interactuar"; // Acción de entrada para usar el banco (tecla/botón Y)
 
         public static MansionLevel Current;
         public bool isArena;
@@ -71,6 +73,7 @@ namespace JuanCapi
         public MansionCamera view;
         public GameObject epilogueRoot;
         public MansionEntranceTrigger entranceTrigger;
+        public MineProp[] props;
         public bool EndingRunning {get;private set;}
         public bool EnteringMansion {get;private set;}
 
@@ -193,7 +196,8 @@ namespace JuanCapi
             if(!IsArena)
             {
                 Game.UI.Lesson(null,null);
-                if(entranceTrigger!=null&&!entranceTrigger.Triggered&&p.x>=entranceTrigger.fallbackTriggerX){entranceTrigger.ActivateNow();return;}
+                if(entranceTrigger!=null&&!entranceTrigger.Triggered&&p.x>=entranceTrigger.fallbackTriggerX){Game.UI.PromptIcon(null);entranceTrigger.ActivateNow();return;}
+                TickStreetProps();
                 Game.UI.Objective("director",new Vector3(StreetObjectiveX,ObjectiveMarkerY,0f)-p);
                 return;
             }
@@ -204,6 +208,19 @@ namespace JuanCapi
             string icon=sistersWon?"valve":"director";
             Vector3 objective=new Vector3(sistersWon?EpilogueTriggerX:ArenaCenterX,ObjectiveMarkerY,0f);
             Game.UI.Objective(icon,objective-p);
+        }
+
+        private void TickStreetProps()
+        {
+            MineProp nearest=null;float distance=PropInteractRange;
+            if(props!=null)foreach(var prop in props)
+            {
+                if(prop==null||!prop.Usable)continue;
+                float value=Vector2.Distance(Game.Player.Center,prop.transform.position);
+                if(value<distance){nearest=prop;distance=value;}
+            }
+            Game.UI.PromptIcon(nearest!=null?nearest.icon:null);
+            if(nearest!=null&&GameInput.Down(InteractActionName))nearest.Use();
         }
 
         public void BeginMansionEntrance(MansionEntranceTrigger trigger)

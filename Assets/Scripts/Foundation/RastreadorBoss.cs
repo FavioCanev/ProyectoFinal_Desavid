@@ -10,16 +10,21 @@ namespace JuanCapi
         private const float SweepHitWidth=2.6f; // Ancho de la hitbox del barrido frontal del Rastreador
         private const float SweepHitMinHeight=1.3f; // Altura mínima de la hitbox del barrido frontal
         private const float SweepHeightRatio=0.42f; // Altura relativa sobre el cuerpo donde barre el Rastreador
-        private const float SweepTelegraphHeight=0.32f; // Grosor visual del rectángulo de aviso de barrido
         private const float HeavyLandingRadius=2f; // Radio de impacto al caer del salto pesado
         private const float HeavyTelegraphWidth=4f; // Ancho visual del aviso del salto pesado (diámetro del radio de impacto)
         private const float HeavyTelegraphFloorLift=0.12f; // Elevación mínima del aviso sobre el suelo para legibilidad
         private const float HeavyTelegraphHeight=0.45f; // Grosor visual del aviso de aterrizaje pesado
         private const float ImpulsePadX=0.18f; // Margen horizontal extra sobre el collider ajustado durante el impulso
         private const float ImpulsePadY=0.1f; // Margen vertical extra sobre el collider ajustado durante el impulso
-        private const float ImpulseTelegraphOffset=3.2f; // Adelanto desde el frente visible para el rectángulo de aviso del impulso
-        private const float ImpulseTelegraphWidth=6.8f; // Ancho del rectángulo de aviso del impulso
-        private const float ImpulseTelegraphHeight=0.3f; // Grosor visual del aviso del impulso
+        private const float SweepWindupDuration=0.7f; // Duración del aviso del barrido frontal
+        private const float HeavyWindupDuration=0.9f; // Duración del aviso del salto pesado
+        private const float ImpulseWindupDuration=0.85f; // Duración del aviso del impulso horizontal
+        private const float SweepStrikeDuration=0.22f; // Duración activa del barrido frontal
+        private const float HeavyStrikeDuration=0.65f; // Duración del arco de salto pesado
+        private const float ImpulseStrikeDuration=0.5f; // Duración activa del impulso horizontal
+        private const float SweepRecoverDuration=1f; // Duración de la recuperación tras el barrido
+        private const float HeavyRecoverDuration=1.4f; // Duración de la recuperación tras el salto pesado
+        private const float ImpulseRecoverDuration=1.2f; // Duración de la recuperación tras el impulso
         private const int HeavyDamageQuarters=4; // Daño de 1 corazón completo (4 cuartos) en salto pesado
         private const int StandardDamageQuarters=2; // Daño de medio corazón (2 cuartos) en barrido e impulso
         public AnimatedActor actor;
@@ -34,10 +39,11 @@ namespace JuanCapi
         private float until,started,facing=-1;
         private Vector3 origin,landing;
         private SierraThreat warning;
+        private AttackPose pose;
         private GameRuntime Game=>GameRuntime.Instance;
         private void Start()
         {
-            warning=SierraThreat.Create(transform);EnsureBodyFit(actor!=null?actor.sprite:null,true);
+            warning=SierraThreat.Create(transform);pose=AttackPose.Attach(gameObject,actor!=null?actor.sprite:null);EnsureBodyFit(actor!=null?actor.sprite:null,true);
             if(Game.Data.dash){state=8;health=0;gameObject.SetActive(false);Gates(false);return;}
             actor.Face(-1);actor.Play("Idle");Gates(false);
         }
@@ -73,14 +79,14 @@ namespace JuanCapi
             else if(state==3)
             {
                 if(Time.time>=until)
-                {state=4;started=Time.time;until=Time.time+(pattern==0?.22f:pattern==1?.65f:.5f);actor.Play("Attack",true);}
+                {float strikeDur=pattern==0?SweepStrikeDuration:pattern==1?HeavyStrikeDuration:ImpulseStrikeDuration;float dir=SpriteFacing(facing);state=4;started=Time.time;until=Time.time+strikeDur;actor.Play("Attack",true);pose?.Strike(pattern==1?new Vector2(dir,1f):Vector2.right*dir,strikeDur);}
             }
             else if(state==4)
             {
                 float dir=SpriteFacing(facing);
                 if(pattern==1)
                 {
-                    float t=Mathf.Clamp01((Time.time-started)/.65f);transform.position=Vector3.Lerp(origin,landing,t)+Vector3.up*(4*t*(1-t)*3.3f);
+                    float t=Mathf.Clamp01((Time.time-started)/HeavyStrikeDuration);transform.position=Vector3.Lerp(origin,landing,t)+Vector3.up*(4*t*(1-t)*3.3f);
                 }
                 else if(pattern==2)
                 {var p=transform.position;p.x=Mathf.Clamp(p.x+dir*15*Time.deltaTime,78,93);transform.position=p;}
@@ -91,7 +97,8 @@ namespace JuanCapi
                 if(Time.time>=until)
                 {
                     if(pattern==1){transform.position=landing;PlasmaEffects.Burst(landing,new Color(1,.67f,.25f),2);}
-                    state=5;until=Time.time+(pattern==1?1.4f:pattern==2?1.2f:1f);warning.Hide();actor.Play("Recovery",true);
+                    float recoverDur=pattern==1?HeavyRecoverDuration:pattern==2?ImpulseRecoverDuration:SweepRecoverDuration;
+                    state=5;until=Time.time+recoverDur;warning.Hide();actor.Play("Recovery",true);pose?.Recover(recoverDur);
                 }
             }
             else if(state==5&&Time.time>=until)Approach();
@@ -102,11 +109,11 @@ namespace JuanCapi
             state=3;pattern=cycle++%(health<=12?3:2);origin=transform.position;
             facing=Game.Player.transform.position.x<BodyCenter.x?-1:1;actor.Face(facing);BodyFit?.SyncNow();actor.Play("Telegraph",true);
             float dir=SpriteFacing(facing);
-            until=Time.time+(pattern==0?.7f:pattern==1?.9f:.85f);
+            float windupDur=pattern==0?SweepWindupDuration:pattern==1?HeavyWindupDuration:ImpulseWindupDuration;
+            until=Time.time+windupDur;
             landing=new Vector3(Mathf.Clamp(Game.Player.transform.position.x,78,93),0,0);
-            if(pattern==0)warning.Show(SweepHitCenter(dir),SweepHitWidth,SweepTelegraphHeight);
-            else if(pattern==1)warning.Show((Vector2)landing+Vector2.up*HeavyTelegraphFloorLift,HeavyTelegraphWidth,HeavyTelegraphHeight);
-            else warning.Show(BodyFront(dir,ImpulseTelegraphOffset,SweepHeightRatio),ImpulseTelegraphWidth,ImpulseTelegraphHeight);
+            pose?.Anticipate(pattern==1?new Vector2(dir,1f):Vector2.right*dir,windupDur);
+            if(pattern==1)warning.Show((Vector2)landing+Vector2.up*HeavyTelegraphFloorLift,HeavyTelegraphWidth,HeavyTelegraphHeight);
         }
         protected override void Hit(Vector2 originPoint)
         {
@@ -117,7 +124,7 @@ namespace JuanCapi
             PlasmaEffects.Burst(hitCenter,new Color(.35f,1,1),HitBurstRadius);
             if(health==0)
             {
-                state=6;until=Time.time+1.1f;warning.Hide();actor.Defeat();
+                state=6;until=Time.time+1.1f;warning.Hide();pose?.Cancel();actor.Defeat();
                 transform.position=new Vector3(transform.position.x,0,0);GetComponent<Collider2D>().enabled=false;
                 Game.UI.BossMeter(0,24,false);
                 PlasmaEffects.Burst(hitCenter,new Color(.35f,1,1),DeathBurstRadius);

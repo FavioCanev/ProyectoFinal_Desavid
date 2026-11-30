@@ -144,6 +144,15 @@ namespace JuanCapi.Editor
         private const float CheckpointHeight=6f; // Altura del trigger de cada checkpoint para activarse aunque salte
         private const float PickupRadius=0.42f; // Radio de recogida de objetos (igual que MineBuilder)
 
+        // Puesto de mejoras (banco del refugio reutilizando MineProp y sprite "bench" antes del grupo del Élite)
+        private const string StreetBenchName="Banco de La Mansión"; // Nombre del GameObject del puesto de mejoras en calle
+        private const string StreetShelterId="MANSION"; // Identificador único de refugio para stock propio en CampaignData
+        private const string BenchIconKey="bench"; // Clave compartida de sprite en CampaignArt y aviso de botón en HUD
+        private const float StreetBenchX=82f; // Posición X en suelo y=0 junto a CP_X03 (x=84) y a la izquierda del Élite
+        private const float StreetBenchY=0.6f; // Altura central del banco para apoyar su base en y=0 (igual que MineBuilder)
+        private const float StreetBenchWidth=1.8f; // Ancho estándar del banco de mejoras (igual que MineBuilder)
+        private const float StreetBenchHeight=1.1f; // Alto estándar del banco de mejoras (igual que MineBuilder)
+
         private static CampaignArt art;
         private static Transform root;
         private static Transform geometryRoot;
@@ -152,6 +161,7 @@ namespace JuanCapi.Editor
         private static Transform enemiesRoot;
         private static Transform pickupsRoot;
         private static Transform checkpointsRoot;
+        private static readonly List<MineProp> streetProps=new List<MineProp>();
 
         private sealed class TilePalette
         {
@@ -179,6 +189,7 @@ namespace JuanCapi.Editor
             root=new GameObject("La Mansión · calle nocturna").transform;
             var level=root.gameObject.AddComponent<MansionLevel>();
             level.isArena=false;
+            streetProps.Clear();
             CreateSceneGroups();
 
             BuildCamera(level,MansionLevel.CpEntranceX,MansionCamera.StreetWorldMinX,MansionCamera.StreetWorldMaxX);
@@ -188,6 +199,8 @@ namespace JuanCapi.Editor
             BuildCourtyardGuardians(streetPalette);
             BuildMansionEntranceFacade(level);
             BuildStreetCheckpoints(streetPalette);
+            BuildStreetBench();
+            level.props=streetProps.ToArray();
             CreatePlayer(MansionLevel.CpEntranceX);
 
             EditorSceneManager.SaveScene(scene,StreetScenePath);
@@ -209,6 +222,7 @@ namespace JuanCapi.Editor
             BuildCapatazasArena(level,mansionPalette);
             BuildEpilogue(level,mansionPalette);
             CreateCheckpoint(MansionLevel.CpPreArenaId,MansionLevel.CpPreArenaX,MansionLevel.ArenaRegionName,mansionPalette.detail);
+            level.props=Array.Empty<MineProp>();
             CreatePlayer(MansionLevel.CpPreArenaX);
 
             EditorSceneManager.SaveScene(scene,ArenaScenePath);
@@ -407,12 +421,23 @@ namespace JuanCapi.Editor
             level.entranceTrigger=trigger;
         }
 
-        // ---------- CHECKPOINTS EN LaMansion (CP_X01..CP_X03) ----------
+        // ---------- CHECKPOINTS Y PUESTO DE MEJORAS EN LaMansion (CP_X01..CP_X03) ----------
         private static void BuildStreetCheckpoints(TilePalette street)
         {
             CreateCheckpoint(MansionLevel.CpEntranceId,MansionLevel.CpEntranceX,MansionLevel.StreetRegionName,street.detail);
             CreateCheckpoint(MansionLevel.CpMidStreetId,MansionLevel.CpMidStreetX,MansionLevel.StreetRegionName,street.detail);
             CreateCheckpoint(MansionLevel.CpMansionEntryId,MansionLevel.CpMansionEntryX,MansionLevel.StreetRegionName,street.detail);
+        }
+
+        private static void BuildStreetBench()
+        {
+            var go=new GameObject(StreetBenchName);
+            go.transform.SetParent(geometryRoot,false);
+            go.transform.position=new Vector3(StreetBenchX,StreetBenchY,0f);
+            var prop=go.AddComponent<MineProp>();
+            prop.kind=MinePropKind.Bench;prop.persistentId=StreetShelterId;prop.icon=BenchIconKey;
+            streetProps.Add(prop);
+            Picture("Arte",art!=null?art.Icon(BenchIconKey):null,Vector3.zero,new Vector2(StreetBenchWidth,StreetBenchHeight),PropOrder,go.transform);
         }
 
         // ---------- ESCENA 2 (MansionArena): SALÓN INTERIOR, ARENA Y EPÍLOGO ----------

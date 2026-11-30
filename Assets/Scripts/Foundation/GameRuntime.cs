@@ -65,9 +65,6 @@ namespace JuanCapi
             UI.ResetEncounter();
             foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 if (canvas.gameObject.scene == scene && canvas.renderMode!=RenderMode.WorldSpace) canvas.gameObject.SetActive(false);
-            foreach (var old in FindObjectsByType<PauseMenu>(FindObjectsSortMode.None)) old.enabled = false;
-            foreach (var old in FindObjectsByType<GameManager>(FindObjectsSortMode.None)) old.enabled = false;
-            foreach (var old in FindObjectsByType<HealthManager>(FindObjectsInactive.Include, FindObjectsSortMode.None)) old.enabled = false;
             Player = FindFirstObjectByType<PlayerController>(); deathHandled = false; autoClock = 0;
             Cinematic = false;
             if (scene.name == "Menu") { Data = null; UI.MainMenu(); return; }
@@ -176,7 +173,7 @@ namespace JuanCapi
             Data.x = position.x; Data.y = position.y; Data.z = position.z; Data.hasPosition = true;
         }
         public void NotifyChanged() { if (Player != null) Player.ApplyCampaign(); Changed?.Invoke(); }
-        public void ResumeInput() { ignoreInputFrame = Time.frameCount + 1; fireMustRelease=true; }
+        public void ResumeInput() { ignoreInputFrame = Time.frameCount + 1; fireMustRelease=true; GameInput.SuppressUntilRelease(); }
         public bool Travel(string scene,string checkpoint,string region,Vector3 spawn,bool recoverySupply=false)
         {
             if(Busy||Data==null||!Application.CanStreamedLevelBeLoaded(scene))return false;

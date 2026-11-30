@@ -57,7 +57,6 @@ namespace JuanCapi
         private const float DynamiterMaxRange = 8f; // Distancia máxima preferida: avanza si te alejas (>8 u)
         private const float DynamiterThrowMaxRange = 11.5f; // Alcance máximo de lanzamiento en arco
         private const float DynamiterThrowHeightMargin = 1.5f; // Altura adicional permitida para lanzar arcos
-        private const float DynamiterAimArcLift = 2.2f; // Elevación visual de la flecha de aviso del arco
         private const float DynamiterWindupTime = 0.42f; // Aviso legible antes de lanzar la dinamita
         private const float DynamiterThrowDuration = 0.28f; // Duración de la animación de lanzamiento
         private const float DynamiterRecoverTime = 0.35f; // Breve pausa tras soltar el cartucho
@@ -91,20 +90,10 @@ namespace JuanCapi
         private const float EliteLeapRecover = 0.65f; // Pausa con pose de impacto al aterrizar
         private const float EliteCooldown = 0.75f; // Respiro breve entre patrones del élite
 
-        // Hitboxes y longitudes de aviso (AttackTelegraph)
+        // Hitboxes de combate
         private const int AttackDamageQuarters = 4; // Daño de 1 corazón completo (4 cuartos) por ataque
-        private const float TelegraphArrowPickaxeForward = 2.2f; // Largo de flecha de aviso del golpe frontal de pico
-        private const float TelegraphArrowPickaxeUp = 2.3f; // Largo de flecha de aviso del golpe hacia arriba
-        private const float TelegraphArrowDynamite = 2.6f; // Largo de flecha de aviso del arco de dinamita
-        private const float TelegraphArrowEliteCharge = 8f; // Largo de flecha de aviso que muestra el recorrido de embestida
-        private const float TelegraphArrowEliteClaw = 3.1f; // Largo de flecha de aviso de garra
-        private const float TelegraphArrowEliteLeap = 3.4f; // Largo de flecha de aviso del salto aplastante
-        private const float TelegraphArrowJump = 2.1f; // Largo de flecha de aviso corto de salto a plataforma
-        private const float TelegraphOriginPad = 0.1f; // Separación desde el contorno visible para iniciar las flechas de aviso
-        private const float TorsoHeightRatio = 0.55f; // Altura relativa del torso sobre el collider ajustado para golpes y avisos horizontales
+        private const float TorsoHeightRatio = 0.55f; // Altura relativa del torso sobre el collider ajustado para golpes horizontales
         private const float TopEdgeRatio = 1f; // Borde superior relativo del cuerpo visible para el golpe vertical anti-salto
-        private const float JumpArrowAimLift = 1.4f; // Elevación visual del vector de flecha de salto
-        private const float EliteLeapArrowLift = 2.5f; // Elevación visual de la flecha del salto del élite
         private const float PickaxeFwdReach = 0.72f; // Adelanto desde el borde frontal del cuerpo visible para el centro del tajo de pico
         private static readonly Vector2 PickaxeFwdSize = new Vector2(1.95f, 1.5f); // Tamaño de hitbox del tajo frontal
         private const float PickaxeUpForwardPad = 0.08f; // Pequeño sesgo frontal del golpe vertical anti-salto
@@ -216,7 +205,6 @@ namespace JuanCapi
         private int eliteCycle;
         private bool alerted, hitThisAttack, comboSecondHit, retiring;
         private Color baseColor = Color.white;
-        private AttackTelegraph warning;
         private string lootId;
         private GameRuntime Game => GameRuntime.Instance;
         private float BodyHalfWidth => kind == MinerKind.Elite ? BodyHalfWidthElite : BodyHalfWidthNormal;
@@ -241,7 +229,6 @@ namespace JuanCapi
             if (TryFindGround(transform.position.x, transform.position.y, InitialGroundSnapDrop, out float gY)) transform.position = new Vector3(transform.position.x, gY, transform.position.z);
             originPos = transform.position;
             if (right <= left + PatrolTurnMargin) { left = originPos.x - DefaultPatrolHalfWidth; right = originPos.x + DefaultPatrolHalfWidth; }
-            warning = AttackTelegraph.Create(transform);
             PlayClip(idle, IdleFps, true);
             EnsureBodyFit(body, true);
         }
@@ -317,10 +304,10 @@ namespace JuanCapi
         {
             // Golpe hacia arriba si el jugador salta justo encima del minero
             if (Time.time >= attackReadyAt && absDx <= PickaxeUpRangeX && dy >= PickaxeUpMinY && dy <= PickaxeUpMaxY && HasAttackToken())
-            { BeginWindup(AttackMode.PickaxeUp, PickaxeWindupTime, Vector2.up, TelegraphArrowPickaxeUp); return; }
+            { BeginWindup(AttackMode.PickaxeUp, PickaxeWindupTime); return; }
             // Golpe frontal si está a alcance
             if (Time.time >= attackReadyAt && absDx <= PickaxeMeleeRangeX && Mathf.Abs(dy) <= PickaxeMeleeRangeY && HasAttackToken())
-            { BeginWindup(AttackMode.PickaxeForward, PickaxeWindupTime, Vector2.right * facing, TelegraphArrowPickaxeForward); return; }
+            { BeginWindup(AttackMode.PickaxeForward, PickaxeWindupTime); return; }
             // Salto a plataforma superior para perseguir al jugador
             if (Time.time >= jumpReadyAt && dy >= PlatformJumpMinDy && dy <= PlatformJumpMaxDy && absDx <= PlatformJumpMaxDx && TryFindPlatformJump(dir, out Vector2 platSpot))
             { BeginJump(platSpot); return; }
@@ -344,9 +331,7 @@ namespace JuanCapi
             if (Time.time >= attackReadyAt && absDx <= DynamiterThrowMaxRange && Mathf.Abs(dy) <= DetectHeight + DynamiterThrowHeightMargin && HasAttackToken())
             {
                 SyncFacing();
-                Vector2 hand = DynamiteHandOrigin();
-                Vector2 aimDir = (Game.Player.Center + Vector2.up * DynamiterAimArcLift - hand).normalized;
-                BeginWindup(AttackMode.DynamiteThrow, DynamiterWindupTime, aimDir, TelegraphArrowDynamite);
+                BeginWindup(AttackMode.DynamiteThrow, DynamiterWindupTime);
                 return;
             }
             bool moved = false;
@@ -363,12 +348,11 @@ namespace JuanCapi
                 AttackMode chosen = ChooseEliteAttack(absDx, dy);
                 if (chosen == AttackMode.EliteLeapSlam && TryFindEliteLanding(Game.Player.transform.position.x, out plannedLanding))
                 {
-                    Vector2 aimDir = ((plannedLanding + Vector2.up * EliteLeapArrowLift) - (Vector2)transform.position).normalized;
-                    BeginWindup(AttackMode.EliteLeapSlam, EliteLeapWindup, aimDir, TelegraphArrowEliteLeap); return;
+                    BeginWindup(AttackMode.EliteLeapSlam, EliteLeapWindup); return;
                 }
                 if (chosen == AttackMode.EliteClawCombo || absDx <= EliteClawRangeX)
-                { BeginWindup(AttackMode.EliteClawCombo, EliteClawWindup, Vector2.right * facing, TelegraphArrowEliteClaw); return; }
-                BeginWindup(AttackMode.EliteCharge, EliteChargeWindup, Vector2.right * facing, TelegraphArrowEliteCharge); return;
+                { BeginWindup(AttackMode.EliteClawCombo, EliteClawWindup); return; }
+                BeginWindup(AttackMode.EliteCharge, EliteChargeWindup); return;
             }
             float desiredDist = EliteClawRangeX * EliteApproachFactor;
             if (absDx > desiredDist)
@@ -395,16 +379,12 @@ namespace JuanCapi
             SyncFacing();
             state = State.JumpWindup; stateTimer = JumpTelegraphTime; jumpReadyAt = Time.time + JumpCooldownTime;
             PlayClip(windup, StrikeFps, false, true);
-            Vector2 origin = BodyCenter;
-            Vector2 dir = ((landing + Vector2.up * JumpArrowAimLift) - origin).normalized;
-            warning?.Arrow(origin, dir, TelegraphArrowJump);
         }
 
         private void TickJumpWindup(float dt)
         {
             stateTimer -= dt;
             if (stateTimer > 0f) return;
-            warning?.Hide();
             LaunchBallisticJump(plannedLanding, JumpFlightTime, JumpArcMinLift);
             state = State.JumpAir;
             PlayClip(leap != null && leap.Length > 0 ? leap : walk, ChaseFps, true, true);
@@ -412,25 +392,17 @@ namespace JuanCapi
             CampaignAudio.Play("jump");
         }
 
-        private void BeginWindup(AttackMode mode, float duration, Vector2 arrowDir, float arrowLen)
+        private void BeginWindup(AttackMode mode, float duration)
         {
             attackMode = mode; state = State.Windup; stateTimer = duration; hitThisAttack = false; comboSecondHit = false;
             SyncFacing();
             PlayClip(mode == AttackMode.DynamiteThrow && throwWindupClip != null ? throwWindupClip : windup, StrikeFps, false, true);
-            float dir = SpriteFacing(facing);
-            Vector2 arrowOrigin = mode == AttackMode.DynamiteThrow ? DynamiteHandOrigin()
-                : mode == AttackMode.PickaxeUp ? BodyPoint(BodyHalfRatio, TopEdgeRatio)
-                : mode == AttackMode.EliteLeapSlam ? BodyCenter
-                : BodyFront(dir, TelegraphOriginPad, TorsoHeightRatio);
-            Vector2 finalDir = (mode == AttackMode.PickaxeForward || mode == AttackMode.EliteCharge || mode == AttackMode.EliteClawCombo) ? Vector2.right * dir : arrowDir;
-            warning?.Arrow(arrowOrigin, finalDir, arrowLen);
         }
 
         private void TickWindup(float dt, PlayerController player)
         {
             stateTimer -= dt;
             if (stateTimer > 0f) return;
-            warning?.Hide();
             if (attackMode == AttackMode.EliteLeapSlam)
             {
                 TryFindEliteLanding(player.transform.position.x, out plannedLanding);
@@ -494,8 +466,6 @@ namespace JuanCapi
                             facing = player.transform.position.x < BodyCenter.x ? -1f : 1f;
                             SyncFacing();
                             PlayClip(windup, StrikeFps, false, true);
-                            float nextDir = SpriteFacing(facing);
-                            warning?.Arrow(BodyFront(nextDir, TelegraphOriginPad, TorsoHeightRatio), Vector2.right * nextDir, TelegraphArrowEliteClaw);
                         }
                         else FinishAttack(EliteClawRecover, EliteCooldown);
                     }
@@ -509,7 +479,6 @@ namespace JuanCapi
             stateTimer -= dt;
             if (stateTimer > 0f) return;
             SyncFacing();
-            warning?.Hide();
             state = State.Attack; stateTimer = EliteClawDuration; hitThisAttack = false;
             PlayClip(strike, StrikeFps, false, true); CampaignAudio.Play("sword");
         }
@@ -556,7 +525,6 @@ namespace JuanCapi
 
         private void FinishAttack(float recoverTime, float cooldown)
         {
-            warning?.Hide();
             state = State.Recover; stateTimer = recoverTime;
             attackReadyAt = Time.time + cooldown;
             if (attackMode != AttackMode.EliteLeapSlam) PlayClip(idle, IdleFps, true);
@@ -611,7 +579,6 @@ namespace JuanCapi
             // El élite tiene aplomo durante sus ataques (como los enemigos pesados de Hollow Knight); los normales retroceden
             if (kind != MinerKind.Elite && state != State.JumpAir)
             {
-                warning?.Hide();
                 state = State.Hurt; stateTimer = HurtStunNormal;
                 PlayClip(hurt, HurtFps, true, true);
             }
@@ -619,7 +586,7 @@ namespace JuanCapi
 
         private void Die()
         {
-            retiring = true; deathClock = 0f; state = State.Dead; warning?.Hide();
+            retiring = true; deathClock = 0f; state = State.Dead;
             ActiveMiners.Remove(this);
             Vector2 deathCenter = BodyCenter;
             DisableCombatColliders();
@@ -636,7 +603,7 @@ namespace JuanCapi
 
         public void Retire()
         {
-            health = 0; warning?.Hide(); ActiveMiners.Remove(this);
+            health = 0; ActiveMiners.Remove(this);
             DisableCombatColliders();
             gameObject.SetActive(false);
         }
